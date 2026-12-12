@@ -1,0 +1,27 @@
+[
+ {
+  "airportIcao": "EGLL",
+  "metar": "EGLL 121050Z AUTO VRB04KT 9999 SCT019 04/02 Q1020 TEMPO BKN014",
+  "updatedAt": "2026-12-12T10:50:00.000Z"
+ },
+ {
+  "airportIcao": "KJFK",
+  "metar": "KJFK 121051Z 32015G21KT 10SM FEW250 06/M03 A3011 RMK AO2 SLP194 T00561033 $",
+  "updatedAt": "2026-12-12T10:51:00.000Z"
+ },
+ {
+  "airportIcao": "LFML",
+  "metar": "LFML 121100Z AUTO 34013KT CAVOK 11/03 Q1020 NOSIG",
+  "updatedAt": "2026-12-12T11:00:00.000Z"
+ },
+ {
+  "airportIcao": "LFMN",
+  "metar": "LFMN 121100Z 32008KT CAVOK 14/M01 Q1018 NOSIG",
+  "updatedAt": "2026-12-12T11:00:00.000Z"
+ },
+ {
+  "airportIcao": "LFPG",
+  "metar": "LFPG 121100Z 18008KT 9999 FEW031 06/02 Q1023 NOSIG",
+  "updatedAt": "2026-12-12T11:00:00.000Z"
+ }
+]

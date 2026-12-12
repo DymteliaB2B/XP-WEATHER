@@ -7,6 +7,7 @@ import re
 import configparser
 
 INI_NAME = "XPWeather.ini"
+IVAO_API_URL = "https://api.ivao.aero/v2/airports/all/metar"
 
 DEFAULT_INI = u"""; =====================================================================
 ;  XP-Weather : météo SimBrief / IVAO avec transitions douces (X-Plane 11)
@@ -31,11 +32,11 @@ utilisateur =
 vents_altitude_en_mode_ivao = 1
 
 [ivao]
-; Serveur METAR public d'IVAO (tous les METAR du réseau, sans clé)
-url = https://wx.ivao.aero/metar.php
-; Optionnel : clé API IVAO. Si elle est renseignée, l'API v2 est utilisée.
+; API IVAO v2 : tous les METAR du réseau, accessible sans clé
+url = https://api.ivao.aero/v2/airports/all/metar
+; Optionnel : clé API IVAO (envoyée dans l'en-tête apiKey). Pas nécessaire
+; pour les METAR ; si IVAO la refuse, le plugin réessaie sans clé.
 cle_api =
-url_api = https://api.ivao.aero/v2/airports/all/metar
 ; Fréquence de mise à jour des METAR (minutes)
 intervalle_minutes = 10
 ; Rayon de recherche des stations autour de l'avion (km)
@@ -214,15 +215,15 @@ class Config(object):
 
     @property
     def ivao_url(self):
-        return self.get_str("ivao", "url", "https://wx.ivao.aero/metar.php")
+        url = self.get_str("ivao", "url", IVAO_API_URL)
+        # L'ancien serveur wx.ivao.aero ne repond plus : on passe a l'API v2
+        if not url or "wx.ivao.aero" in url:
+            return IVAO_API_URL
+        return url
 
     @property
     def ivao_api_key(self):
         return self.get_str("ivao", "cle_api", "")
-
-    @property
-    def ivao_api_url(self):
-        return self.get_str("ivao", "url_api", "https://api.ivao.aero/v2/airports/all/metar")
 
     @property
     def ivao_interval_s(self):

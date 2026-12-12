@@ -28,17 +28,27 @@ def fetch_ofp(user, timeout=25.0):
     except FetchError as e:
         msg = _error_message(e.body)
         if msg:
-            raise FetchError("SimBrief : %s" % msg, status=e.status)
+            raise FetchError("SimBrief : %s" % _french(msg), status=e.status)
         raise
     try:
         ofp = json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         msg = _error_message(raw)
-        raise FetchError("SimBrief : %s" % (msg or "reponse illisible"))
+        raise FetchError("SimBrief : %s" % (_french(msg) if msg else "réponse illisible"))
     status = _s((ofp.get("fetch") or {}).get("status") if isinstance(ofp.get("fetch"), dict) else "")
     if status and status.lower() != "success":
-        raise FetchError("SimBrief : %s" % status)
+        raise FetchError("SimBrief : %s" % _french(status))
     return ofp
+
+
+def _french(status):
+    """Message SimBrief -> explication en francais (le message d'origine est garde)."""
+    low = status.lower()
+    if "unknown userid" in low or "unknown user" in low:
+        return "identifiant inconnu (%s), vérifie [simbrief] utilisateur" % status
+    if "no flight plan" in low:
+        return "aucun OFP sur ce compte, génère-en un sur simbrief.com"
+    return status
 
 
 def _error_message(body):

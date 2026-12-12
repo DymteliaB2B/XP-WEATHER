@@ -330,7 +330,7 @@ class IvaoTest(unittest.TestCase):
         self._orig = ivao_mod.fetch_feed
         self.calls = []
 
-        def fake_feed(url, api_key="", api_url="", timeout=30.0):
+        def fake_feed(url, api_key="", timeout=30.0):
             self.calls.append(url)
             return IVAO_FEED.encode("utf-8")
         ivao_mod.fetch_feed = fake_feed

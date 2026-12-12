@@ -5,6 +5,7 @@ import os
 import unittest
 
 from tests import FIXTURES
+from xpweather.config import IVAO_API_URL, Config
 from xpweather.geo import FT_TO_M, uv_to_wind
 from xpweather.sources import ivao, simbrief
 from xpweather.sources.net import FetchError
@@ -46,6 +47,8 @@ class SimbriefTest(unittest.TestCase):
         self.assertEqual(simbrief._error_message(b"<OFP><fetch><status>Error: No flight plan</status></fetch></OFP>"),
                          "Error: No flight plan")
         self.assertEqual(simbrief._error_message(b""), "")
+        self.assertIn("identifiant inconnu", simbrief._french("Error: Unknown UserID"))
+        self.assertIn("Error: Unknown UserID", simbrief._french("Error: Unknown UserID"))
 
     def _check(self, data):
         self.assertEqual([s.icao for s in data.stations], ["LFPG", "LFMN", "LFML"])
@@ -123,12 +126,48 @@ class IvaoTest(unittest.TestCase):
         self.assertEqual(near[0][1].icao, "LFPG")
         self.assertNotIn("EGLL", [s.icao for _, s in near])
 
+    def test_reponse_reelle_api_v2(self):
+        """Extrait d'une vraie reponse de GET /v2/airports/all/metar (decembre 2026)."""
+        with open(os.path.join(FIXTURES, "ivao_metar_v2.json"), "rb") as f:
+            metars = ivao.parse_feed(f.read())
+        self.assertEqual(sorted(metars), ["EGLL", "KJFK", "LFML", "LFMN", "LFPG"])
+        self.assertEqual(metars["LFPG"].qnh_hpa, 1023)
+        self.assertEqual((metars["LFPG"].wind_dir, metars["LFPG"].wind_speed_kt), (180, 8))
+        self.assertTrue(metars["LFMN"].cavok)
+        self.assertAlmostEqual(metars["KJFK"].qnh_hpa, 30.11 * 33.8639, delta=0.1)
+        self.assertEqual(metars["KJFK"].gust_kt, 21)
+        self.assertEqual(metars["EGLL"].clouds[0].cover, "SCT")  # TEMPO BKN014 ignore
+
+    def test_url_par_defaut(self):
+        cfg = Config(None)
+        self.assertEqual(cfg.ivao_url, IVAO_API_URL)
+        # l'ancien serveur wx.ivao.aero ne repond plus : remplace automatiquement
+        cfg.parser.set("ivao", "url", "https://wx.ivao.aero/metar.php")
+        self.assertEqual(cfg.ivao_url, IVAO_API_URL)
+
+    def test_cle_refusee(self):
+        calls = []
+
+        def fake_get(url, headers=None, timeout=25.0):
+            calls.append(dict(headers or {}))
+            if "apiKey" in (headers or {}):
+                raise FetchError("HTTP 401", status=401)
+            return b"[]"
+
+        orig = ivao.http_get
+        ivao.http_get = fake_get
+        try:
+            self.assertEqual(ivao.fetch_feed("", api_key="mauvaise"), b"[]")
+        finally:
+            ivao.http_get = orig
+        self.assertEqual([("apiKey" in c) for c in calls], [True, False])
+
     def test_rien_de_lisible(self):
         orig = ivao.fetch_feed
         ivao.fetch_feed = lambda *a, **k: b"<html>maintenance</html>"
         try:
             with self.assertRaises(FetchError):
-                ivao.load("http://x", "", "", {"LFPG": (49.0, 2.5, 119.0)})
+                ivao.load("http://x", "", {"LFPG": (49.0, 2.5, 119.0)})
         finally:
             ivao.fetch_feed = orig
 

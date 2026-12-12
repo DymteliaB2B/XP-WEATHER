@@ -317,8 +317,7 @@ class XPWeatherPlugin(object):
 
     def _request_ivao(self):
         cfg = self.cfg
-        if self.worker.submit("ivao", ivao.load, cfg.ivao_url, cfg.ivao_api_key, cfg.ivao_api_url,
-                              self.airdb.airports):
+        if self.worker.submit("ivao", ivao.load, cfg.ivao_url, cfg.ivao_api_key, self.airdb.airports):
             if self.engine.data is None or self.engine.data.source != "ivao":
                 self.set_status("Téléchargement des METAR IVAO...")
         self._ivao_next = self.clock() + cfg.ivao_interval_s

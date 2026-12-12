@@ -1,24 +1,32 @@
 # -*- coding: utf-8 -*-
 """Source IVAO : METAR du reseau IVAO.
 
-Deux acces possibles :
-  * le serveur public historique (texte, un METAR par ligne, sans cle) ;
-  * l'API v2 (JSON [{"airportIcao": ..., "metar": ...}]) si une cle API est fournie.
+API v2 publique : GET https://api.ivao.aero/v2/airports/all/metar, sans cle,
+JSON [{"airportIcao": ..., "metar": ..., "updatedAt": ...}] (environ 5000
+stations, ~130 Ko compresse). Une cle API optionnelle est envoyee dans
+l'en-tete `apiKey`. Le texte brut (un METAR par ligne) est aussi accepte,
+pour une URL personnalisee.
 """
 import json
 
+from ..config import IVAO_API_URL
 from ..metar import parse_metar
 from ..model import Station, WeatherData
 from .net import FetchError, http_get
 
 
-def fetch_feed(url, api_key="", api_url="", timeout=30.0):
+def fetch_feed(url, api_key="", timeout=30.0):
     """Telecharge la liste brute des METAR (bytes)."""
+    url = url or IVAO_API_URL
+    headers = {"Accept": "application/json"}
     if api_key:
-        return http_get(api_url, headers={"apiKey": api_key, "Accept": "application/json"}, timeout=timeout)
-    if not url:
-        raise FetchError("URL IVAO vide dans XPWeather.ini")
-    return http_get(url, timeout=timeout)
+        try:
+            return http_get(url, headers=dict(headers, apiKey=api_key), timeout=timeout)
+        except FetchError as e:
+            if e.status not in (401, 403):
+                raise
+            # Cle refusee : les METAR sont publics, on reessaie sans cle.
+    return http_get(url, headers=headers, timeout=timeout)
 
 
 def parse_feed(payload):
@@ -74,9 +82,9 @@ def build_data(metars, airports, label="IVAO"):
     return WeatherData("ivao", stations, label="%s : %d METAR" % (label, len(stations)))
 
 
-def load(url, api_key, api_url, airports, timeout=30.0):
+def load(url, api_key, airports, timeout=30.0):
     """Telechargement + decodage complet (execute dans le thread d'arriere-plan)."""
-    payload = fetch_feed(url, api_key=api_key, api_url=api_url, timeout=timeout)
+    payload = fetch_feed(url, api_key=api_key, timeout=timeout)
     metars = parse_feed(payload)
     if not metars:
         raise FetchError("IVAO : aucun METAR lisible dans la reponse du serveur")

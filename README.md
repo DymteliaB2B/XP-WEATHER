@@ -91,14 +91,16 @@ puis fais *Recharger la météo maintenant*.
 
 ### Source IVAO
 
-Le plugin télécharge **tous les METAR du réseau IVAO** (serveur public `wx.ivao.aero`, sans clé),
-toutes les 10 minutes, et utilise les stations à moins de 250 km de l'avion. Les positions des
+Le plugin télécharge **tous les METAR du réseau IVAO** (environ 5000 stations) depuis l'API IVAO v2
+(`https://api.ivao.aero/v2/airports/all/metar`), **sans clé API**, toutes les 10 minutes, et utilise les stations à moins de 250 km de l'avion. Les positions des
 aéroports viennent de la base de navigation de X-Plane : au premier passage en mode IVAO, quelques
 secondes de lecture sont nécessaires.
 
 Si `[simbrief] utilisateur` est renseigné, les **vents en altitude de ton OFP** sont aussi utilisés
 en mode IVAO quand tu voles près de sa route (désactivable avec `vents_altitude_en_mode_ivao = 0`).
-Si tu as une clé API IVAO, renseigne `[ivao] cle_api` pour passer par l'API v2.
+Aucune clé n'est nécessaire : la liste complète des METAR est publique (seul le METAR d'un aéroport
+isolé, que le plugin n'utilise pas, demande une clé). Si tu en as une, tu peux la mettre dans
+`[ivao] cle_api` ; si IVAO la refuse, le plugin réessaie sans.
 
 ## Comment ça marche
 
