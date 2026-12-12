@@ -154,6 +154,7 @@ class SimbriefFlightTest(unittest.TestCase):
         try:
             h.wait_ready()
             self.assertEqual(fake.value("sim/weather/use_real_weather_bool"), 0)
+            self.assertEqual(fake.spoken, [])  # aucune annonce vocale
             s = h.snapshot()
             # meteo de LFPG appliquee immediatement au sol
             self.assertAlmostEqual(s["qnh"], 1008.0, delta=0.05)
@@ -271,6 +272,19 @@ class SimbriefFlightTest(unittest.TestCase):
             self.assertLess(math.hypot(after[0] - before[0], after[1] - before[1]), 0.1)
             self.assertAlmostEqual(h.snapshot()["qnh"], 30.10 * 33.8639, delta=0.01)
             fly(60.0, after, h.snapshot()["qnh"])
+        finally:
+            h.close()
+
+    def test_loin_de_la_route(self):
+        """OFP d'un autre vol : alerte dans le menu (pas d'annonce vocale)."""
+        fake = FakeXP()
+        fake.set_aircraft(51.47, -0.46, 25.0, 2.0, True)  # Londres, loin de LFPG-LFMN
+        h = Harness(SIMBRIEF_INI, fake)
+        try:
+            h.wait_ready()
+            self.assertIn("de la route", h.app.status)
+            self.assertTrue(any("de la route" in t for t in fake.menu_texts()))
+            self.assertEqual(fake.spoken, [])
         finally:
             h.close()
 

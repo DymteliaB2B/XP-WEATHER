@@ -20,8 +20,6 @@ DEFAULT_INI = u"""; ============================================================
 source = simbrief
 ; 1 = le plugin pilote la météo, 0 = X-Plane garde sa météo
 actif = 1
-; 1 = petits messages à l'écran (chargement, erreurs)
-annonces = 1
 
 [simbrief]
 ; Ton identifiant SimBrief : nom d'utilisateur OU Pilot ID (numérique).
@@ -200,10 +198,6 @@ class Config(object):
     @property
     def enabled(self):
         return self.get_bool("general", "actif", True)
-
-    @property
-    def announce(self):
-        return self.get_bool("general", "annonces", True)
 
     @property
     def simbrief_user(self):

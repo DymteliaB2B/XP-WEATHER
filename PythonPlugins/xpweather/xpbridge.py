@@ -412,12 +412,6 @@ class XPBridge(object):
         except Exception:
             pass
 
-    def speak(self, text):
-        try:
-            self.xp.speakString(text)
-        except Exception:
-            pass
-
     # ------------------------------------------------------------------
     # Base de navigation (aeroports)
     # ------------------------------------------------------------------

@@ -80,28 +80,16 @@ class XPWeatherPlugin(object):
         self._observed_clouds = None
         self._last_rewrite = 0.0
         self._errors = 0
-        self._last_announce = {}
         self._loop_registered = False
 
     # ------------------------------------------------------------------
-    # Journal / annonces
+    # Journal
     # ------------------------------------------------------------------
     def log(self, msg):
         try:
             self.logger.info(msg)
         except Exception:
             pass
-
-    def announce(self, text, key=None, min_interval=60.0):
-        """Message a l'ecran (ASCII uniquement, la police X-Plane n'a pas d'accents)."""
-        if not self.cfg.announce:
-            return
-        key = key or text
-        now = self.clock()
-        if now - self._last_announce.get(key, -1e9) < min_interval:
-            return
-        self._last_announce[key] = now
-        self.bridge.speak("XP-Weather : " + text)
 
     def set_status(self, text, error=False):
         changed = text != self.status or error != self.status_error
@@ -310,7 +298,6 @@ class XPWeatherPlugin(object):
         user = self.cfg.simbrief_user
         if not user:
             self.set_status("Identifiant SimBrief manquant (XPWeather.ini, [simbrief] utilisateur)", error=True)
-            self.announce("identifiant SimBrief manquant dans XPWeather.ini", key="nouser")
             return
         if self.worker.submit("simbrief", _load_simbrief, user):
             if self.cfg.source == "simbrief":
@@ -342,7 +329,6 @@ class XPWeatherPlugin(object):
         if not ok:
             if in_charge:
                 self.set_status(str(res), error=True)
-                self.announce("echec SimBrief, voir le menu Plugins > XP-Weather", key="sberr", min_interval=120)
             else:
                 self.log("Vents SimBrief indisponibles en mode IVAO : %s" % res)
             return
@@ -359,7 +345,6 @@ class XPWeatherPlugin(object):
             self.engine.set_data(res, force_clouds=self._force_clouds)
             self._force_clouds = False
             self.set_status("SimBrief %s" % res.label)
-            self.announce("meteo SimBrief chargee (%s)" % "-".join(res.route_icaos), key="sbok", min_interval=5)
             self._check_route(res)
         else:
             self.engine.extra_profile = res.profile
@@ -375,24 +360,19 @@ class XPWeatherPlugin(object):
                 dmin = min(dmin, loc[2])
         if dmin > 300.0:
             self.log("Attention : l'avion est a %.0f km de la route de l'OFP SimBrief" % dmin)
-            self.announce("attention, avion loin de la route SimBrief (%d km)" % dmin, key="farroute",
-                          min_interval=600)
+            self.set_status("%s | avion à %.0f km de la route !" % (self.status, dmin))
 
     def _on_ivao(self, ok, res, now):
         if not ok:
             self.set_status(str(res), error=True)
-            self.announce("echec du telechargement IVAO", key="ivaoerr", min_interval=300)
             self._ivao_next = now + 60.0
             return
         if self.cfg.source != "ivao":
             return
-        first = self.engine.data is None or self.engine.data.source != "ivao"
         self.engine.set_data(res, force_clouds=self._force_clouds)
         self._force_clouds = False
         self.set_status("IVAO %d METAR (maj %s)" % (len(res.stations), time.strftime("%H:%M")))
         self.log("METAR IVAO : %d stations positionnees" % len(res.stations))
-        if first:
-            self.announce("meteo IVAO chargee (%d METAR)" % len(res.stations), key="ivaook", min_interval=5)
 
     # ------------------------------------------------------------------
     # Base d'aeroports (mode IVAO)
