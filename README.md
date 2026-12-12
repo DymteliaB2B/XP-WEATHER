@@ -1,0 +1,162 @@
+# XP-Weather : météo SimBrief / IVAO avec transitions douces pour X-Plane 11
+
+La météo réelle de X-Plane 11 change d'un coup : à chaque téléchargement de METAR ou
+changement de station, le vent tourne, le QNH saute et les nuages se redessinent.
+**XP-Weather** prend la main sur la météo et :
+
+- utilise **au choix** la météo de **ton OFP SimBrief** ou les **METAR du réseau IVAO** ;
+- fait **glisser progressivement** chaque paramètre (QNH, vent, température, visibilité,
+  pluie, turbulence) vers sa nouvelle valeur, sans jamais de saut ;
+- **interpole dans l'espace** entre les stations : en approchant de la destination, la
+  météo rejoint doucement celle de son METAR ;
+- en mode SimBrief, applique les **vents et températures en altitude de l'OFP**, le long de ta
+  route (les mêmes que pour le calcul carburant) ;
+- **limite au strict minimum les redessins de nuages** : changement d'un seul coup, au plus
+  toutes les 10 minutes, et jamais en finale.
+
+## Prérequis
+
+- X-Plane 11.50 ou plus récent
+- [XPPython3 **v3.1.5**](https://xppython3.readthedocs.io/en/3.1.5/usage/installation_plugin.html),
+  la dernière version compatible X-Plane 11
+- Python 3 **64 bits** (3.10 conseillé), comme l'indique la doc XPPython3.
+  Sous Windows, coche **« Add Python to PATH »** pendant l'installation.
+
+## Installation
+
+1. Installe Python puis XPPython3 v3.1.5 en suivant
+   [la doc XPPython3 pour X-Plane 11](https://xppython3.readthedocs.io/en/3.1.5/usage/installation_plugin.html).
+   Au lancement de X-Plane, le menu *Plugins* doit contenir **XPPython3**.
+2. Télécharge ce dépôt (bouton *Code > Download ZIP* sur GitHub).
+3. Copie le **contenu** du dossier `PythonPlugins/` du dépôt dans
+   `X-Plane 11/Resources/plugins/PythonPlugins/` :
+
+   ```
+   X-Plane 11/Resources/plugins/PythonPlugins/
+   ├── PI_XPWeather.py
+   └── xpweather/
+   ```
+4. Désactive les autres plugins météo (NOAA Weather, Active Sky XP, xEnviro…), sinon ils se
+   battront avec XP-Weather.
+5. Lance X-Plane. Le fichier `PythonPlugins/XPWeather.ini` est créé au premier lancement.
+
+## Configuration
+
+Ouvre `X-Plane 11/Resources/plugins/PythonPlugins/XPWeather.ini` avec un éditeur de texte :
+
+```ini
+[general]
+source = simbrief        ; ou ivao
+
+[simbrief]
+utilisateur = TonPseudoSimBrief   ; ou ton Pilot ID (numérique)
+```
+
+Puis dans X-Plane : **Plugins > XP-Weather > Recharger la configuration**.
+
+Tous les réglages sont commentés dans le fichier. Les plus utiles :
+
+| Réglage | Défaut | Effet |
+|---|---|---|
+| `[transitions] douceur` | `1.0` | `2` = transitions deux fois plus lentes, `0.5` = plus vives |
+| `qnh_hpa_par_minute` | `1.0` | variation maximale du QNH |
+| `vent_kt_par_minute` | `12` | variation maximale du vent sur chaque couche |
+| `nuages_intervalle_minutes` | `10` | délai minimum entre deux redessins de nuages |
+| `nuages_gel_sous_ft_agl` | `1000` | aucun changement de nuages en vol sous cette hauteur |
+| `[meteo] visibilite_max_m` | `40000` | visibilité appliquée pour 9999 / CAVOK |
+| `turbulence_facteur` | `1.0` | `0` = pas de turbulence, `2` = forte |
+| `[ivao] intervalle_minutes` | `10` | fréquence de mise à jour des METAR IVAO |
+
+## Utilisation
+
+Menu **Plugins > XP-Weather** :
+
+- **Piloter la météo (actif)** : coché, le plugin gère la météo. Décoché, X-Plane retrouve sa
+  météo d'origine (la météo réelle est réactivée si elle l'était).
+- **Source : SimBrief / IVAO** : bascule entre les deux sources, même en vol. QNH, vent,
+  température et visibilité évoluent en douceur ; les nuages sont redessinés une fois.
+- **Recharger la météo maintenant** : par exemple après avoir généré un nouvel OFP SimBrief.
+- **Recharger la configuration** : relit `XPWeather.ini`.
+- Les trois dernières lignes affichent l'état : source, station la plus proche, QNH,
+  vent, visibilité, et le ciel appliqué (avec un éventuel changement de nuages en attente).
+
+### Source SimBrief
+
+Le plugin télécharge ton **dernier OFP** et utilise :
+- les METAR du départ, de l'arrivée et du ou des dégagements ;
+- les vents et températures de chaque point de la route, à tous les niveaux publiés dans l'OFP.
+
+Les METAR sont ceux du moment où l'OFP a été généré. Pour une météo plus récente, régénère l'OFP
+puis fais *Recharger la météo maintenant*.
+
+### Source IVAO
+
+Le plugin télécharge **tous les METAR du réseau IVAO** (serveur public `wx.ivao.aero`, sans clé),
+toutes les 10 minutes, et utilise les stations à moins de 250 km de l'avion. Les positions des
+aéroports viennent de la base de navigation de X-Plane : au premier passage en mode IVAO, quelques
+secondes de lecture sont nécessaires.
+
+Si `[simbrief] utilisateur` est renseigné, les **vents en altitude de ton OFP** sont aussi utilisés
+en mode IVAO quand tu voles près de sa route (désactivable avec `vents_altitude_en_mode_ivao = 0`).
+Si tu as une clé API IVAO, renseigne `[ivao] cle_api` pour passer par l'API v2.
+
+## Comment ça marche
+
+- **Transitions** : chaque paramètre rejoint sa cible avec un temps de réponse progressif et une
+  vitesse de variation plafonnée. Le vent est lissé sous forme vectorielle, donc un passage du 350°
+  au 010° passe par le nord.
+- **Interpolation** : les METAR proches sont pondérés par l'inverse du carré de la distance.
+  Sur la station où tu te trouves, c'est son METAR qui s'applique exactement.
+- **Vent** : X-Plane 11 n'a que 3 couches de vent. La couche 0 porte le vent de surface du METAR ;
+  les couches 1 et 2 sont placées juste en dessous et juste au-dessus de l'avion, et suivent ta
+  montée et ta descente avec les valeurs du profil SimBrief.
+- **Température** : près du sol, celle des METAR. En croisière, X-Plane 11 ne connaissant que la
+  température au niveau de la mer, le plugin la règle pour que la température extérieure à ton
+  altitude soit celle de l'OFP (écart ISA réaliste).
+- **Nuages** : dans X-Plane 11, modifier un nuage provoque un redessin visible. Le plugin prend donc
+  les nuages d'**une seule station de référence** (la plus proche), et ne les change que si la
+  différence est significative, au plus toutes les 10 minutes, et jamais sous 1000 ft sol en vol.
+  Pas de pluie au-dessus des nuages, et la brume se dissipe en montant.
+- **Nouveau vol ou téléportation** : la météo du nouvel endroit est appliquée immédiatement.
+- **Piste** : mouillée ou contaminée selon les précipitations du METAR.
+
+## Dépannage
+
+- **Journal du plugin** : `PythonPlugins/XPWeather.log` (METAR utilisés, nuages appliqués,
+  erreurs). Erreurs Python : `X-Plane 11/XPPython3Log.txt`.
+- **« Identifiant SimBrief manquant »** : renseigne `[simbrief] utilisateur` puis *Recharger la
+  configuration*.
+- **Erreur de certificat SSL sur Mac** : lance `Install Certificates.command` dans le dossier
+  Applications/Python 3.x (voir la doc XPPython3).
+- **Les nuages ne ressemblent pas au METAR** : la correspondance entre types METAR et codes
+  `cloud_type` / `cloud_coverage` de X-Plane 11 est réglable dans la section `[nuages_xp11]`.
+  Le journal indique à chaque changement les codes envoyés.
+- **Un autre plugin modifie la météo** : XP-Weather réapplique ses nuages et l'écrit dans le journal
+  (« Nuages modifies par X-Plane ou un autre plugin ») ; désactive l'autre plugin.
+
+## Développement
+
+Le cœur du plugin (`engine.py`, `metar.py`, `clouds.py`, `smoothing.py`, `sources/`) ne dépend pas
+de X-Plane. Tout ce qui touche au SDK est dans `xpbridge.py`. Les tests simulent un vol complet
+Paris CDG → Nice avec un faux module `xp` :
+
+```bash
+python3 -m unittest discover -s tests -t .
+```
+
+```
+PythonPlugins/
+├── PI_XPWeather.py          point d'entrée XPPython3
+└── xpweather/
+    ├── plugin.py            menus, boucle de vol, téléchargements
+    ├── engine.py            météo cible + lissage (sans X-Plane)
+    ├── clouds.py            METAR -> 3 couches XP11, planification des redessins
+    ├── smoothing.py         lisseurs (scalaire, logarithmique, vectoriel)
+    ├── metar.py             parseur METAR (OACI et US)
+    ├── model.py             stations, profil de vents, interpolation
+    ├── airports.py          positions des aéroports (base de navigation X-Plane)
+    ├── xpbridge.py          accès aux datarefs, menus, base de navigation
+    ├── config.py            XPWeather.ini
+    ├── worker.py            thread de téléchargement
+    └── sources/             SimBrief, IVAO, HTTP
+```

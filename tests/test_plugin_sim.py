@@ -1,0 +1,314 @@
+# -*- coding: utf-8 -*-
+"""Simulation d'un vol complet avec un faux X-Plane (aucun reseau)."""
+import io
+import json
+import math
+import os
+import shutil
+import tempfile
+import time
+import unittest
+
+from tests import FIXTURES
+from tests.fake_xp import FakeXP
+from xpweather import plugin as plugin_mod
+from xpweather.geo import FT_TO_M, distance_km, wind_to_uv
+from xpweather.sources import ivao as ivao_mod
+from xpweather.sources import simbrief
+
+LFPG = (49.009722, 2.547778, 392 * FT_TO_M)
+LFMN = (43.658411, 7.215872, 12 * FT_TO_M)
+DT = 0.5
+
+
+def ofp_data():
+    with open(os.path.join(FIXTURES, "simbrief_lfpg_lfmn.json")) as f:
+        return simbrief.parse_ofp(json.load(f))
+
+
+class Harness(object):
+    """Plugin + faux X-Plane + horloge simulee."""
+
+    def __init__(self, ini_text, fake=None):
+        self.dir = tempfile.mkdtemp(prefix="xpw_")
+        with io.open(os.path.join(self.dir, "XPWeather.ini"), "w", encoding="utf-8") as f:
+            f.write(ini_text)
+        self.xp = fake or FakeXP()
+        self.t = 1000.0
+        self.app = plugin_mod.XPWeatherPlugin(self.xp, self.dir)
+        self.app.clock = lambda: self.t
+        self.app.start()
+        self.app.enable()
+        self.samples = []
+
+    def tick(self, dt=DT):
+        self.t += dt
+        return self.xp.loops[0](dt, dt, 0, 0)
+
+    def wait_ready(self, timeout=10.0):
+        end = time.time() + timeout
+        while time.time() < end:
+            self.tick(0.05)
+            if self.app.engine.ready and self.app._owning:
+                return
+            time.sleep(0.01)
+        raise AssertionError("donnees jamais chargees : %s" % self.app.status)
+
+    def snapshot(self):
+        x = self.xp
+        return {
+            "qnh": x.value("sim/weather/barometer_sealevel_inhg") * 33.8639,
+            "temp": x.value("sim/weather/temperature_sealevel_c"),
+            "dew": x.value("sim/weather/dewpoi_sealevel_c"),
+            "vis": x.value("sim/weather/visibility_reported_m"),
+            "rain": x.value("sim/weather/rain_percent"),
+            "wind_alt": x.layer("wind_altitude_msl_m"),
+            "wind_dir": x.layer("wind_direction_degt"),
+            "wind_spd": x.layer("wind_speed_kt"),
+            "cloud_type": x.layer("cloud_type"),
+            "cloud_base": x.layer("cloud_base_msl_m"),
+        }
+
+    def close(self):
+        self.app.stop()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+SIMBRIEF_INI = u"""[general]
+source = simbrief
+[simbrief]
+utilisateur = 123456
+"""
+
+
+class SimbriefFlightTest(unittest.TestCase):
+    def setUp(self):
+        self._orig = plugin_mod._load_simbrief
+        plugin_mod._load_simbrief = lambda user: ofp_data()
+
+    def tearDown(self):
+        plugin_mod._load_simbrief = self._orig
+
+    def fly(self, h):
+        """Vol LFPG -> LFMN : 5 min au sol, montee, croisiere FL370, descente, 5 min au sol."""
+        total_km = distance_km(LFPG[0], LFPG[1], LFMN[0], LFMN[1])
+        speed_kms = 0.23  # ~450 kt
+        flight_s = total_km / speed_kms
+        events = []
+        cloud_writes_before = self.cloud_writes(h)
+
+        def at(frac):
+            lat = LFPG[0] + (LFMN[0] - LFPG[0]) * frac
+            lon = LFPG[1] + (LFMN[1] - LFPG[1]) * frac
+            return lat, lon
+
+        phases = [("sol_depart", 300.0), ("vol", flight_s), ("sol_arrivee", 300.0)]
+        prev = h.snapshot()
+        max_jump = {"qnh": 0.0, "temp": 0.0, "wind": 0.0, "vis_ratio": 1.0}
+        for name, dur in phases:
+            steps = int(dur / DT)
+            for k in range(steps):
+                frac = k / float(steps)
+                if name == "sol_depart":
+                    lat, lon, alt, agl, gnd = LFPG[0], LFPG[1], LFPG[2] + 2, 2.0, True
+                elif name == "sol_arrivee":
+                    lat, lon, alt, agl, gnd = LFMN[0], LFMN[1], LFMN[2] + 2, 2.0, True
+                else:
+                    lat, lon = at(frac)
+                    ground = LFPG[2] + (LFMN[2] - LFPG[2]) * frac
+                    cruise = 37000 * FT_TO_M
+                    if frac < 0.2:
+                        alt = ground + (cruise - ground) * (frac / 0.2)
+                    elif frac > 0.75:
+                        alt = ground + (cruise - ground) * ((1.0 - frac) / 0.25)
+                    else:
+                        alt = cruise
+                    agl, gnd = max(0.0, alt - ground), False
+                    alt = max(alt, ground)
+                h.xp.set_aircraft(lat, lon, alt, agl, gnd)
+                n_before = self.cloud_writes(h)
+                h.tick()
+                if self.cloud_writes(h) != n_before:
+                    events.append((name, frac, agl, gnd, h.snapshot()["cloud_type"]))
+                cur = h.snapshot()
+                max_jump["qnh"] = max(max_jump["qnh"], abs(cur["qnh"] - prev["qnh"]))
+                max_jump["temp"] = max(max_jump["temp"], abs(cur["temp"] - prev["temp"]))
+                for i in range(3):
+                    a = wind_to_uv(prev["wind_dir"][i], prev["wind_spd"][i])
+                    b = wind_to_uv(cur["wind_dir"][i], cur["wind_spd"][i])
+                    max_jump["wind"] = max(max_jump["wind"], math.hypot(a[0] - b[0], a[1] - b[1]))
+                r = cur["vis"] / prev["vis"]
+                max_jump["vis_ratio"] = max(max_jump["vis_ratio"], r, 1.0 / r)
+                prev = cur
+        return events, max_jump, self.cloud_writes(h) - cloud_writes_before
+
+    @staticmethod
+    def cloud_writes(h):
+        return sum(1 for name, _ in h.xp.write_log if name == "sim/weather/cloud_type[0]")
+
+    def test_vol_complet(self):
+        fake = FakeXP()
+        fake.set_aircraft(LFPG[0], LFPG[1], LFPG[2] + 2, 2.0, True)
+        h = Harness(SIMBRIEF_INI, fake)
+        try:
+            h.wait_ready()
+            self.assertEqual(fake.value("sim/weather/use_real_weather_bool"), 0)
+            s = h.snapshot()
+            # meteo de LFPG appliquee immediatement au sol
+            self.assertAlmostEqual(s["qnh"], 1008.0, delta=0.05)
+            self.assertAlmostEqual(s["vis"], 3000.0, delta=1.0)
+            self.assertAlmostEqual(s["wind_dir"][0], 220.0, delta=0.5)
+            self.assertAlmostEqual(s["wind_spd"][0], 15.0, delta=0.1)
+            self.assertGreater(s["rain"], 0.2)
+            self.assertEqual(s["cloud_type"], [3, 4, 0])  # BKN008 OVC015
+            self.assertAlmostEqual(s["cloud_base"][0], LFPG[2] + 800 * FT_TO_M, delta=1.0)
+            self.assertEqual(fake.value("sim/weather/runway_friction"), 1.0)
+            self.assertTrue(any("LFPG-LFMN" in t for t in fake.menu_texts()))
+
+            events, jumps, n_clouds = self.fly(h)
+
+            # Aucune variation brutale (limites par pas de 0,5 s)
+            cfg = h.app.cfg
+            self.assertLessEqual(jumps["qnh"], cfg.qnh_rate_hpa_s * DT + 0.003)
+            self.assertLessEqual(jumps["temp"], cfg.temp_rate_c_s * DT + 1e-3)
+            self.assertLessEqual(jumps["wind"], cfg.wind_rate_kt_s * DT + 0.02)
+            self.assertLessEqual(jumps["vis_ratio"], math.exp(0.02 * DT) + 1e-3)
+
+            # Peu de redessins de nuages, et jamais en finale
+            self.assertGreaterEqual(n_clouds, 1)
+            self.assertLessEqual(n_clouds, 3, events)
+            for name, frac, agl, gnd, types in events:
+                self.assertTrue(gnd or agl >= cfg.cloud_freeze_agl_m, events)
+
+            # A l'arrivee : la meteo de LFMN (CAVOK, Q1021, 060/08)
+            s = h.snapshot()
+            self.assertAlmostEqual(s["qnh"], 1021.0, delta=0.3)
+            self.assertAlmostEqual(s["temp"], 16.0, delta=1.0)
+            self.assertGreater(s["vis"], 35000.0)
+            self.assertAlmostEqual(s["wind_dir"][0], 60.0, delta=5.0)
+            self.assertAlmostEqual(s["wind_spd"][0], 8.0, delta=0.5)
+            self.assertEqual(s["cloud_type"], [0, 0, 0])
+            self.assertLess(s["rain"], 0.01)
+            self.assertEqual(fake.value("sim/weather/runway_friction"), 0.0)
+
+            # Teleportation vers LFPG : application immediate, nuages compris
+            fake.set_aircraft(LFPG[0], LFPG[1], LFPG[2] + 2, 2.0, True)
+            h.tick()
+            s = h.snapshot()
+            self.assertAlmostEqual(s["qnh"], 1008.0, delta=0.05)
+            self.assertEqual(s["cloud_type"], [3, 4, 0])
+
+            # Desactivation : X-Plane recupere sa meteo reelle
+            fake.click("Piloter la m")
+            self.assertEqual(fake.value("sim/weather/use_real_weather_bool"), 1)
+            n = len(fake.write_log)
+            for _ in range(10):
+                h.tick()
+            self.assertEqual(len(fake.write_log), n)
+        finally:
+            h.close()
+
+    def test_pause(self):
+        fake = FakeXP()
+        fake.set_aircraft(LFPG[0], LFPG[1], LFPG[2] + 2, 2.0, True)
+        h = Harness(SIMBRIEF_INI, fake)
+        try:
+            h.wait_ready()
+            fake.refs["sim/time/paused"]["value"] = 1
+            n = len(fake.write_log)
+            for _ in range(20):
+                h.tick()
+            self.assertEqual(len(fake.write_log), n)
+        finally:
+            h.close()
+
+    def test_meteo_reelle_reactivee(self):
+        fake = FakeXP()
+        fake.set_aircraft(LFPG[0], LFPG[1], LFPG[2] + 2, 2.0, True)
+        h = Harness(SIMBRIEF_INI, fake)
+        try:
+            h.wait_ready()
+            fake.refs["sim/weather/use_real_weather_bool"]["value"] = 1
+            fake.refs["sim/weather/cloud_type[0]"]["value"] = 0
+            h.tick()
+            self.assertEqual(fake.value("sim/weather/use_real_weather_bool"), 0)
+            self.assertEqual(h.snapshot()["cloud_type"], [3, 4, 0])
+        finally:
+            h.close()
+
+    def test_identifiant_manquant(self):
+        h = Harness(u"[general]\nsource = simbrief\n")
+        try:
+            for _ in range(5):
+                h.tick()
+            self.assertTrue(h.app.status_error)
+            self.assertEqual(h.xp.value("sim/weather/use_real_weather_bool"), 1)  # on ne touche a rien
+            self.assertTrue(any("ERREUR" in t for t in h.xp.menu_texts()))
+        finally:
+            h.close()
+
+
+IVAO_FEED = u"""LFPG 121030Z 22015G27KT 3000 -RA BR BKN008 OVC015 09/08 Q1008
+LFPO 121030Z 21012KT 6000 -RA BKN012 10/08 Q1009
+LFOB 121030Z 23010KT 9999 SCT020 09/06 Q1010
+LFMN 121030Z 06008KT CAVOK 16/05 Q1021
+KDEN 121053Z 27012KT P6SM FEW100 M02/M10 A3012
+"""
+
+AIRPORTS = [
+    ("LFPG", 49.009722, 2.547778, 392), ("LFPO", 48.723333, 2.379444, 291),
+    ("LFOB", 49.454444, 2.112778, 359), ("LFMN", 43.658411, 7.215872, 12),
+    ("KDEN", 39.861667, -104.673056, 5434), ("MMMX", 19.436303, -99.072097, 7316),
+    ("FAOR", -26.139166, 28.246, 5558), ("HAAB", 8.977889, 38.799319, 7625),
+    ("LF01", 45.0, 3.0, 1000), ("XX", 0.0, 0.0, 0),
+]
+
+
+class IvaoTest(unittest.TestCase):
+    def setUp(self):
+        self._orig = ivao_mod.fetch_feed
+        self.calls = []
+
+        def fake_feed(url, api_key="", api_url="", timeout=30.0):
+            self.calls.append(url)
+            return IVAO_FEED.encode("utf-8")
+        ivao_mod.fetch_feed = fake_feed
+
+    def tearDown(self):
+        ivao_mod.fetch_feed = self._orig
+
+    def run_ivao(self, height_unit):
+        fake = FakeXP(airports=AIRPORTS, height_unit=height_unit)
+        fake.set_aircraft(LFPG[0], LFPG[1], LFPG[2] + 2, 2.0, True)
+        h = Harness(u"[general]\nsource = ivao\n[ivao]\nintervalle_minutes = 5\n", fake)
+        try:
+            h.wait_ready()
+            self.assertEqual(h.app.airdb.height_unit, height_unit)
+            self.assertAlmostEqual(h.app.airdb.airports["LFPG"][2], LFPG[2], delta=0.5)
+            s = h.snapshot()
+            # LFPG est a 0 km : sa meteo domine
+            self.assertAlmostEqual(s["qnh"], 1008.0, delta=0.1)
+            self.assertEqual(s["cloud_type"], [3, 4, 0])
+            self.assertAlmostEqual(s["cloud_base"][0], LFPG[2] + 800 * FT_TO_M, delta=1.0)
+            # Rafraichissement periodique
+            n = len(self.calls)
+            for _ in range(int(320 / DT)):
+                h.tick()
+            deadline = time.time() + 5
+            while len(self.calls) == n and time.time() < deadline:
+                time.sleep(0.01)
+                h.tick(0.01)
+            self.assertGreater(len(self.calls), n)
+            self.assertTrue(any("IVAO" in t for t in fake.menu_texts()))
+        finally:
+            h.close()
+
+    def test_altitudes_en_metres(self):
+        self.run_ivao("m")
+
+    def test_altitudes_en_pieds(self):
+        self.run_ivao("ft")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,1160 @@
+{
+ "fetch": {
+  "userid": "123456",
+  "static_id": "",
+  "status": "Success",
+  "time": "0.01"
+ },
+ "params": {
+  "request_id": "1",
+  "sequence_id": "x",
+  "static_id": "",
+  "user_id": "123456",
+  "time_generated": "2026-12-12T10:42:11Z",
+  "xml_file": "",
+  "ofp_layout": "LIDO",
+  "airac": "2613",
+  "units": "kgs"
+ },
+ "general": {
+  "icao_airline": "AFR",
+  "flight_number": "7700",
+  "initial_altitude": "37000",
+  "route": "DCT OKRIX DCT LUL DCT MTL DCT MEN DCT"
+ },
+ "origin": {
+  "icao_code": "LFPG",
+  "iata_code": "CDG",
+  "faa_code": "",
+  "icao_region": "LF",
+  "elevation": "392",
+  "pos_lat": "49.009722",
+  "pos_long": "2.547778",
+  "name": "CHARLES DE GAULLE",
+  "timezone": "1",
+  "plan_rwy": "09L",
+  "trans_alt": "5000",
+  "trans_level": "7000",
+  "metar": "LFPG 121030Z 22015G27KT 190V250 3000 -RA BR BKN008 OVC015 09/08 Q1008 TEMPO 1500 RA BKN005",
+  "metar_time": "2026-12-12T10:30:00Z",
+  "metar_category": "IFR",
+  "metar_visibility": "3000",
+  "metar_ceiling": "800",
+  "taf": "",
+  "taf_time": ""
+ },
+ "destination": {
+  "icao_code": "LFMN",
+  "iata_code": "NCE",
+  "faa_code": "",
+  "icao_region": "LF",
+  "elevation": "12",
+  "pos_lat": "43.658411",
+  "pos_long": "7.215872",
+  "name": "NICE COTE D AZUR",
+  "timezone": "1",
+  "plan_rwy": "04R",
+  "trans_alt": "5000",
+  "trans_level": "7000",
+  "metar": "LFMN 121030Z 06008KT CAVOK 16/05 Q1021 NOSIG",
+  "metar_time": "2026-12-12T10:30:00Z",
+  "metar_category": "VFR",
+  "metar_visibility": "9999",
+  "metar_ceiling": "",
+  "taf": "",
+  "taf_time": ""
+ },
+ "alternate": [
+  {
+   "icao_code": "LFML",
+   "iata_code": "MRS",
+   "faa_code": "",
+   "icao_region": "LF",
+   "elevation": "74",
+   "pos_lat": "43.436667",
+   "pos_long": "5.215000",
+   "name": "MARSEILLE PROVENCE",
+   "timezone": "1",
+   "plan_rwy": "31R",
+   "trans_alt": "5000",
+   "trans_level": "7000",
+   "cruise_altitude": "25000",
+   "distance": "120",
+   "metar": "LFML 121030Z 31022KT 9999 FEW030 SCT045 14/02 Q1019 NOSIG"
+  }
+ ],
+ "alternate_navlog": [],
+ "takeoff_altn": "",
+ "enroute_altn": "",
+ "navlog": [
+  {
+   "ident": "PG278",
+   "name": "PG278",
+   "type": "wpt",
+   "icao_region": "LF",
+   "frequency": "",
+   "pos_lat": "48.523239",
+   "pos_long": "2.972150",
+   "stage": "CLB",
+   "via_airway": "DCT",
+   "is_sid_star": "0",
+   "distance": "62",
+   "track_true": "150",
+   "track_mag": "149",
+   "heading_true": "155",
+   "heading_mag": "154",
+   "altitude_feet": "9000",
+   "ind_airspeed": "280",
+   "true_airspeed": "460",
+   "mach": "0.78",
+   "mach_thousandths": "0.78",
+   "wind_component": "-20",
+   "groundspeed": "440",
+   "time_leg": "00:08:00",
+   "time_total": "00:40:00",
+   "fuel_flow": "2400",
+   "fuel_leg": "320",
+   "fuel_totalused": "2000",
+   "fuel_min_onboard": "3000",
+   "fuel_plan_onboard": "5000",
+   "oat": "-11",
+   "oat_isa_dev": "5",
+   "wind_dir": "252",
+   "wind_spd": "40",
+   "shear": "1",
+   "tropopause_feet": "36000",
+   "ground_height": "300",
+   "fir": "LFFF",
+   "fir_units": "N,F",
+   "fir_valid_levels": "",
+   "mora": "4000",
+   "wind_data": [
+    {
+     "altitude": "0",
+     "wind_dir": "242",
+     "wind_spd": "12",
+     "oat": "9"
+    },
+    {
+     "altitude": "5000",
+     "wind_dir": "247",
+     "wind_spd": "26",
+     "oat": "-1"
+    },
+    {
+     "altitude": "10000",
+     "wind_dir": "252",
+     "wind_spd": "40",
+     "oat": "-11"
+    },
+    {
+     "altitude": "14000",
+     "wind_dir": "256",
+     "wind_spd": "52",
+     "oat": "-19"
+    },
+    {
+     "altitude": "18000",
+     "wind_dir": "260",
+     "wind_spd": "63",
+     "oat": "-27"
+    },
+    {
+     "altitude": "24000",
+     "wind_dir": "266",
+     "wind_spd": "80",
+     "oat": "-39"
+    },
+    {
+     "altitude": "30000",
+     "wind_dir": "272",
+     "wind_spd": "97",
+     "oat": "-51"
+    },
+    {
+     "altitude": "34000",
+     "wind_dir": "272",
+     "wind_spd": "108",
+     "oat": "-59"
+    },
+    {
+     "altitude": "39000",
+     "wind_dir": "272",
+     "wind_spd": "114",
+     "oat": "-56"
+    },
+    {
+     "altitude": "45000",
+     "wind_dir": "272",
+     "wind_spd": "104",
+     "oat": "-56"
+    }
+   ],
+   "fir_crossing": []
+  },
+  {
+   "ident": "OKRIX",
+   "name": "OKRIX",
+   "type": "wpt",
+   "icao_region": "LF",
+   "frequency": "",
+   "pos_lat": "48.036756",
+   "pos_long": "3.396522",
+   "stage": "CLB",
+   "via_airway": "DCT",
+   "is_sid_star": "0",
+   "distance": "62",
+   "track_true": "150",
+   "track_mag": "149",
+   "heading_true": "155",
+   "heading_mag": "154",
+   "altitude_feet": "21000",
+   "ind_airspeed": "280",
+   "true_airspeed": "460",
+   "mach": "0.78",
+   "mach_thousandths": "0.78",
+   "wind_component": "-20",
+   "groundspeed": "440",
+   "time_leg": "00:08:00",
+   "time_total": "00:40:00",
+   "fuel_flow": "2400",
+   "fuel_leg": "320",
+   "fuel_totalused": "2000",
+   "fuel_min_onboard": "3000",
+   "fuel_plan_onboard": "5000",
+   "oat": "-26",
+   "oat_isa_dev": "5",
+   "wind_dir": "262",
+   "wind_spd": "60",
+   "shear": "1",
+   "tropopause_feet": "36000",
+   "ground_height": "300",
+   "fir": "LFFF",
+   "fir_units": "N,F",
+   "fir_valid_levels": "",
+   "mora": "4000",
+   "wind_data": [
+    {
+     "altitude": "0",
+     "wind_dir": "244",
+     "wind_spd": "12",
+     "oat": "10"
+    },
+    {
+     "altitude": "5000",
+     "wind_dir": "249",
+     "wind_spd": "25",
+     "oat": "0"
+    },
+    {
+     "altitude": "10000",
+     "wind_dir": "254",
+     "wind_spd": "38",
+     "oat": "-10"
+    },
+    {
+     "altitude": "14000",
+     "wind_dir": "258",
+     "wind_spd": "49",
+     "oat": "-18"
+    },
+    {
+     "altitude": "18000",
+     "wind_dir": "262",
+     "wind_spd": "60",
+     "oat": "-26"
+    },
+    {
+     "altitude": "24000",
+     "wind_dir": "268",
+     "wind_spd": "76",
+     "oat": "-38"
+    },
+    {
+     "altitude": "30000",
+     "wind_dir": "274",
+     "wind_spd": "91",
+     "oat": "-50"
+    },
+    {
+     "altitude": "34000",
+     "wind_dir": "274",
+     "wind_spd": "102",
+     "oat": "-58"
+    },
+    {
+     "altitude": "39000",
+     "wind_dir": "274",
+     "wind_spd": "107",
+     "oat": "-56"
+    },
+    {
+     "altitude": "45000",
+     "wind_dir": "274",
+     "wind_spd": "97",
+     "oat": "-56"
+    }
+   ],
+   "fir_crossing": []
+  },
+  {
+   "ident": "MOLBA",
+   "name": "MOLBA",
+   "type": "wpt",
+   "icao_region": "LF",
+   "frequency": "",
+   "pos_lat": "47.550274",
+   "pos_long": "3.820895",
+   "stage": "CLB",
+   "via_airway": "DCT",
+   "is_sid_star": "0",
+   "distance": "62",
+   "track_true": "150",
+   "track_mag": "149",
+   "heading_true": "155",
+   "heading_mag": "154",
+   "altitude_feet": "31000",
+   "ind_airspeed": "280",
+   "true_airspeed": "460",
+   "mach": "0.78",
+   "mach_thousandths": "0.78",
+   "wind_component": "-20",
+   "groundspeed": "440",
+   "time_leg": "00:08:00",
+   "time_total": "00:40:00",
+   "fuel_flow": "2400",
+   "fuel_leg": "320",
+   "fuel_totalused": "2000",
+   "fuel_min_onboard": "3000",
+   "fuel_plan_onboard": "5000",
+   "oat": "-50",
+   "oat_isa_dev": "5",
+   "wind_dir": "275",
+   "wind_spd": "86",
+   "shear": "1",
+   "tropopause_feet": "36000",
+   "ground_height": "300",
+   "fir": "LFFF",
+   "fir_units": "N,F",
+   "fir_valid_levels": "",
+   "mora": "4000",
+   "wind_data": [
+    {
+     "altitude": "0",
+     "wind_dir": "245",
+     "wind_spd": "12",
+     "oat": "10"
+    },
+    {
+     "altitude": "5000",
+     "wind_dir": "250",
+     "wind_spd": "24",
+     "oat": "0"
+    },
+    {
+     "altitude": "10000",
+     "wind_dir": "255",
+     "wind_spd": "37",
+     "oat": "-10"
+    },
+    {
+     "altitude": "14000",
+     "wind_dir": "259",
+     "wind_spd": "47",
+     "oat": "-18"
+    },
+    {
+     "altitude": "18000",
+     "wind_dir": "263",
+     "wind_spd": "56",
+     "oat": "-26"
+    },
+    {
+     "altitude": "24000",
+     "wind_dir": "269",
+     "wind_spd": "71",
+     "oat": "-38"
+    },
+    {
+     "altitude": "30000",
+     "wind_dir": "275",
+     "wind_spd": "86",
+     "oat": "-50"
+    },
+    {
+     "altitude": "34000",
+     "wind_dir": "275",
+     "wind_spd": "96",
+     "oat": "-58"
+    },
+    {
+     "altitude": "39000",
+     "wind_dir": "275",
+     "wind_spd": "101",
+     "oat": "-55"
+    },
+    {
+     "altitude": "45000",
+     "wind_dir": "275",
+     "wind_spd": "91",
+     "oat": "-55"
+    }
+   ],
+   "fir_crossing": []
+  },
+  {
+   "ident": "LUL",
+   "name": "LUL",
+   "type": "wpt",
+   "icao_region": "LF",
+   "frequency": "",
+   "pos_lat": "47.063791",
+   "pos_long": "4.245267",
+   "stage": "CLB",
+   "via_airway": "DCT",
+   "is_sid_star": "0",
+   "distance": "62",
+   "track_true": "150",
+   "track_mag": "149",
+   "heading_true": "155",
+   "heading_mag": "154",
+   "altitude_feet": "36000",
+   "ind_airspeed": "280",
+   "true_airspeed": "460",
+   "mach": "0.78",
+   "mach_thousandths": "0.78",
+   "wind_component": "-20",
+   "groundspeed": "440",
+   "time_leg": "00:08:00",
+   "time_total": "00:40:00",
+   "fuel_flow": "2400",
+   "fuel_leg": "320",
+   "fuel_totalused": "2000",
+   "fuel_min_onboard": "3000",
+   "fuel_plan_onboard": "5000",
+   "oat": "-58",
+   "oat_isa_dev": "5",
+   "wind_dir": "277",
+   "wind_spd": "90",
+   "shear": "1",
+   "tropopause_feet": "36000",
+   "ground_height": "300",
+   "fir": "LFFF",
+   "fir_units": "N,F",
+   "fir_valid_levels": "",
+   "mora": "4000",
+   "wind_data": [
+    {
+     "altitude": "0",
+     "wind_dir": "247",
+     "wind_spd": "12",
+     "oat": "10"
+    },
+    {
+     "altitude": "5000",
+     "wind_dir": "252",
+     "wind_spd": "23",
+     "oat": "0"
+    },
+    {
+     "altitude": "10000",
+     "wind_dir": "257",
+     "wind_spd": "35",
+     "oat": "-10"
+    },
+    {
+     "altitude": "14000",
+     "wind_dir": "261",
+     "wind_spd": "44",
+     "oat": "-18"
+    },
+    {
+     "altitude": "18000",
+     "wind_dir": "265",
+     "wind_spd": "53",
+     "oat": "-26"
+    },
+    {
+     "altitude": "24000",
+     "wind_dir": "271",
+     "wind_spd": "67",
+     "oat": "-38"
+    },
+    {
+     "altitude": "30000",
+     "wind_dir": "277",
+     "wind_spd": "81",
+     "oat": "-50"
+    },
+    {
+     "altitude": "34000",
+     "wind_dir": "277",
+     "wind_spd": "90",
+     "oat": "-58"
+    },
+    {
+     "altitude": "39000",
+     "wind_dir": "277",
+     "wind_spd": "95",
+     "oat": "-55"
+    },
+    {
+     "altitude": "45000",
+     "wind_dir": "277",
+     "wind_spd": "85",
+     "oat": "-55"
+    }
+   ],
+   "fir_crossing": []
+  },
+  {
+   "ident": "TOC",
+   "name": "TOC",
+   "type": "wpt",
+   "icao_region": "LF",
+   "frequency": "",
+   "pos_lat": "46.577308",
+   "pos_long": "4.669639",
+   "stage": "CLB",
+   "via_airway": "DCT",
+   "is_sid_star": "0",
+   "distance": "62",
+   "track_true": "150",
+   "track_mag": "149",
+   "heading_true": "155",
+   "heading_mag": "154",
+   "altitude_feet": "37000",
+   "ind_airspeed": "280",
+   "true_airspeed": "460",
+   "mach": "0.78",
+   "mach_thousandths": "0.78",
+   "wind_component": "-20",
+   "groundspeed": "440",
+   "time_leg": "00:08:00",
+   "time_total": "00:40:00",
+   "fuel_flow": "2400",
+   "fuel_leg": "320",
+   "fuel_totalused": "2000",
+   "fuel_min_onboard": "3000",
+   "fuel_plan_onboard": "5000",
+   "oat": "-54",
+   "oat_isa_dev": "5",
+   "wind_dir": "279",
+   "wind_spd": "88",
+   "shear": "1",
+   "tropopause_feet": "36000",
+   "ground_height": "300",
+   "fir": "LFFF",
+   "fir_units": "N,F",
+   "fir_valid_levels": "",
+   "mora": "4000",
+   "wind_data": [
+    {
+     "altitude": "0",
+     "wind_dir": "249",
+     "wind_spd": "12",
+     "oat": "11"
+    },
+    {
+     "altitude": "5000",
+     "wind_dir": "254",
+     "wind_spd": "23",
+     "oat": "1"
+    },
+    {
+     "altitude": "10000",
+     "wind_dir": "259",
+     "wind_spd": "33",
+     "oat": "-9"
+    },
+    {
+     "altitude": "14000",
+     "wind_dir": "263",
+     "wind_spd": "42",
+     "oat": "-17"
+    },
+    {
+     "altitude": "18000",
+     "wind_dir": "267",
+     "wind_spd": "50",
+     "oat": "-25"
+    },
+    {
+     "altitude": "24000",
+     "wind_dir": "273",
+     "wind_spd": "63",
+     "oat": "-37"
+    },
+    {
+     "altitude": "30000",
+     "wind_dir": "279",
+     "wind_spd": "75",
+     "oat": "-49"
+    },
+    {
+     "altitude": "34000",
+     "wind_dir": "279",
+     "wind_spd": "84",
+     "oat": "-57"
+    },
+    {
+     "altitude": "39000",
+     "wind_dir": "279",
+     "wind_spd": "88",
+     "oat": "-54"
+    },
+    {
+     "altitude": "45000",
+     "wind_dir": "279",
+     "wind_spd": "78",
+     "oat": "-54"
+    }
+   ],
+   "fir_crossing": []
+  },
+  {
+   "ident": "MTL",
+   "name": "MTL",
+   "type": "wpt",
+   "icao_region": "LF",
+   "frequency": "",
+   "pos_lat": "46.090825",
+   "pos_long": "5.094011",
+   "stage": "CRZ",
+   "via_airway": "DCT",
+   "is_sid_star": "0",
+   "distance": "62",
+   "track_true": "150",
+   "track_mag": "149",
+   "heading_true": "155",
+   "heading_mag": "154",
+   "altitude_feet": "37000",
+   "ind_airspeed": "280",
+   "true_airspeed": "460",
+   "mach": "0.78",
+   "mach_thousandths": "0.78",
+   "wind_component": "-20",
+   "groundspeed": "440",
+   "time_leg": "00:08:00",
+   "time_total": "00:40:00",
+   "fuel_flow": "2400",
+   "fuel_leg": "320",
+   "fuel_totalused": "2000",
+   "fuel_min_onboard": "3000",
+   "fuel_plan_onboard": "5000",
+   "oat": "-54",
+   "oat_isa_dev": "5",
+   "wind_dir": "281",
+   "wind_spd": "82",
+   "shear": "4",
+   "tropopause_feet": "36000",
+   "ground_height": "300",
+   "fir": "LFFF",
+   "fir_units": "N,F",
+   "fir_valid_levels": "",
+   "mora": "4000",
+   "wind_data": [
+    {
+     "altitude": "0",
+     "wind_dir": "251",
+     "wind_spd": "12",
+     "oat": "11"
+    },
+    {
+     "altitude": "5000",
+     "wind_dir": "256",
+     "wind_spd": "22",
+     "oat": "1"
+    },
+    {
+     "altitude": "10000",
+     "wind_dir": "261",
+     "wind_spd": "31",
+     "oat": "-9"
+    },
+    {
+     "altitude": "14000",
+     "wind_dir": "265",
+     "wind_spd": "39",
+     "oat": "-17"
+    },
+    {
+     "altitude": "18000",
+     "wind_dir": "269",
+     "wind_spd": "47",
+     "oat": "-25"
+    },
+    {
+     "altitude": "24000",
+     "wind_dir": "275",
+     "wind_spd": "59",
+     "oat": "-37"
+    },
+    {
+     "altitude": "30000",
+     "wind_dir": "281",
+     "wind_spd": "70",
+     "oat": "-49"
+    },
+    {
+     "altitude": "34000",
+     "wind_dir": "281",
+     "wind_spd": "78",
+     "oat": "-57"
+    },
+    {
+     "altitude": "39000",
+     "wind_dir": "281",
+     "wind_spd": "82",
+     "oat": "-54"
+    },
+    {
+     "altitude": "45000",
+     "wind_dir": "281",
+     "wind_spd": "72",
+     "oat": "-54"
+    }
+   ],
+   "fir_crossing": []
+  },
+  {
+   "ident": "MEN",
+   "name": "MEN",
+   "type": "wpt",
+   "icao_region": "LF",
+   "frequency": "",
+   "pos_lat": "45.604342",
+   "pos_long": "5.518383",
+   "stage": "CRZ",
+   "via_airway": "DCT",
+   "is_sid_star": "0",
+   "distance": "62",
+   "track_true": "150",
+   "track_mag": "149",
+   "heading_true": "155",
+   "heading_mag": "154",
+   "altitude_feet": "37000",
+   "ind_airspeed": "280",
+   "true_airspeed": "460",
+   "mach": "0.78",
+   "mach_thousandths": "0.78",
+   "wind_component": "-20",
+   "groundspeed": "440",
+   "time_leg": "00:08:00",
+   "time_total": "00:40:00",
+   "fuel_flow": "2400",
+   "fuel_leg": "320",
+   "fuel_totalused": "2000",
+   "fuel_min_onboard": "3000",
+   "fuel_plan_onboard": "5000",
+   "oat": "-53",
+   "oat_isa_dev": "5",
+   "wind_dir": "283",
+   "wind_spd": "75",
+   "shear": "4",
+   "tropopause_feet": "36000",
+   "ground_height": "300",
+   "fir": "LFFF",
+   "fir_units": "N,F",
+   "fir_valid_levels": "",
+   "mora": "4000",
+   "wind_data": [
+    {
+     "altitude": "0",
+     "wind_dir": "253",
+     "wind_spd": "12",
+     "oat": "12"
+    },
+    {
+     "altitude": "5000",
+     "wind_dir": "258",
+     "wind_spd": "21",
+     "oat": "2"
+    },
+    {
+     "altitude": "10000",
+     "wind_dir": "263",
+     "wind_spd": "30",
+     "oat": "-8"
+    },
+    {
+     "altitude": "14000",
+     "wind_dir": "267",
+     "wind_spd": "37",
+     "oat": "-16"
+    },
+    {
+     "altitude": "18000",
+     "wind_dir": "271",
+     "wind_spd": "44",
+     "oat": "-24"
+    },
+    {
+     "altitude": "24000",
+     "wind_dir": "277",
+     "wind_spd": "54",
+     "oat": "-36"
+    },
+    {
+     "altitude": "30000",
+     "wind_dir": "283",
+     "wind_spd": "65",
+     "oat": "-48"
+    },
+    {
+     "altitude": "34000",
+     "wind_dir": "283",
+     "wind_spd": "72",
+     "oat": "-56"
+    },
+    {
+     "altitude": "39000",
+     "wind_dir": "283",
+     "wind_spd": "75",
+     "oat": "-53"
+    },
+    {
+     "altitude": "45000",
+     "wind_dir": "283",
+     "wind_spd": "65",
+     "oat": "-53"
+    }
+   ],
+   "fir_crossing": []
+  },
+  {
+   "ident": "TOD",
+   "name": "TOD",
+   "type": "wpt",
+   "icao_region": "LF",
+   "frequency": "",
+   "pos_lat": "45.117859",
+   "pos_long": "5.942755",
+   "stage": "CRZ",
+   "via_airway": "DCT",
+   "is_sid_star": "0",
+   "distance": "62",
+   "track_true": "150",
+   "track_mag": "149",
+   "heading_true": "155",
+   "heading_mag": "154",
+   "altitude_feet": "37000",
+   "ind_airspeed": "280",
+   "true_airspeed": "460",
+   "mach": "0.78",
+   "mach_thousandths": "0.78",
+   "wind_component": "-20",
+   "groundspeed": "440",
+   "time_leg": "00:08:00",
+   "time_total": "00:40:00",
+   "fuel_flow": "2400",
+   "fuel_leg": "320",
+   "fuel_totalused": "2000",
+   "fuel_min_onboard": "3000",
+   "fuel_plan_onboard": "5000",
+   "oat": "-53",
+   "oat_isa_dev": "5",
+   "wind_dir": "285",
+   "wind_spd": "69",
+   "shear": "4",
+   "tropopause_feet": "36000",
+   "ground_height": "300",
+   "fir": "LFFF",
+   "fir_units": "N,F",
+   "fir_valid_levels": "",
+   "mora": "4000",
+   "wind_data": [
+    {
+     "altitude": "0",
+     "wind_dir": "255",
+     "wind_spd": "12",
+     "oat": "12"
+    },
+    {
+     "altitude": "5000",
+     "wind_dir": "260",
+     "wind_spd": "20",
+     "oat": "2"
+    },
+    {
+     "altitude": "10000",
+     "wind_dir": "265",
+     "wind_spd": "28",
+     "oat": "-8"
+    },
+    {
+     "altitude": "14000",
+     "wind_dir": "269",
+     "wind_spd": "34",
+     "oat": "-16"
+    },
+    {
+     "altitude": "18000",
+     "wind_dir": "273",
+     "wind_spd": "41",
+     "oat": "-24"
+    },
+    {
+     "altitude": "24000",
+     "wind_dir": "279",
+     "wind_spd": "50",
+     "oat": "-36"
+    },
+    {
+     "altitude": "30000",
+     "wind_dir": "285",
+     "wind_spd": "60",
+     "oat": "-48"
+    },
+    {
+     "altitude": "34000",
+     "wind_dir": "285",
+     "wind_spd": "66",
+     "oat": "-56"
+    },
+    {
+     "altitude": "39000",
+     "wind_dir": "285",
+     "wind_spd": "69",
+     "oat": "-53"
+    },
+    {
+     "altitude": "45000",
+     "wind_dir": "285",
+     "wind_spd": "59",
+     "oat": "-53"
+    }
+   ],
+   "fir_crossing": []
+  },
+  {
+   "ident": "OKTET",
+   "name": "OKTET",
+   "type": "wpt",
+   "icao_region": "LF",
+   "frequency": "",
+   "pos_lat": "44.631377",
+   "pos_long": "6.367128",
+   "stage": "DSC",
+   "via_airway": "DCT",
+   "is_sid_star": "0",
+   "distance": "62",
+   "track_true": "150",
+   "track_mag": "149",
+   "heading_true": "155",
+   "heading_mag": "154",
+   "altitude_feet": "18000",
+   "ind_airspeed": "280",
+   "true_airspeed": "460",
+   "mach": "0.78",
+   "mach_thousandths": "0.78",
+   "wind_component": "-20",
+   "groundspeed": "440",
+   "time_leg": "00:08:00",
+   "time_total": "00:40:00",
+   "fuel_flow": "2400",
+   "fuel_leg": "320",
+   "fuel_totalused": "2000",
+   "fuel_min_onboard": "3000",
+   "fuel_plan_onboard": "5000",
+   "oat": "-24",
+   "oat_isa_dev": "5",
+   "wind_dir": "274",
+   "wind_spd": "37",
+   "shear": "1",
+   "tropopause_feet": "36000",
+   "ground_height": "300",
+   "fir": "LFFF",
+   "fir_units": "N,F",
+   "fir_valid_levels": "",
+   "mora": "4000",
+   "wind_data": [
+    {
+     "altitude": "0",
+     "wind_dir": "256",
+     "wind_spd": "12",
+     "oat": "12"
+    },
+    {
+     "altitude": "5000",
+     "wind_dir": "261",
+     "wind_spd": "19",
+     "oat": "2"
+    },
+    {
+     "altitude": "10000",
+     "wind_dir": "266",
+     "wind_spd": "26",
+     "oat": "-8"
+    },
+    {
+     "altitude": "14000",
+     "wind_dir": "270",
+     "wind_spd": "32",
+     "oat": "-16"
+    },
+    {
+     "altitude": "18000",
+     "wind_dir": "274",
+     "wind_spd": "37",
+     "oat": "-24"
+    },
+    {
+     "altitude": "24000",
+     "wind_dir": "280",
+     "wind_spd": "46",
+     "oat": "-36"
+    },
+    {
+     "altitude": "30000",
+     "wind_dir": "286",
+     "wind_spd": "54",
+     "oat": "-48"
+    },
+    {
+     "altitude": "34000",
+     "wind_dir": "286",
+     "wind_spd": "60",
+     "oat": "-56"
+    },
+    {
+     "altitude": "39000",
+     "wind_dir": "286",
+     "wind_spd": "63",
+     "oat": "-52"
+    },
+    {
+     "altitude": "45000",
+     "wind_dir": "286",
+     "wind_spd": "53",
+     "oat": "-52"
+    }
+   ],
+   "fir_crossing": []
+  },
+  {
+   "ident": "NERAS",
+   "name": "NERAS",
+   "type": "wpt",
+   "icao_region": "LF",
+   "frequency": "",
+   "pos_lat": "44.144894",
+   "pos_long": "6.791500",
+   "stage": "DSC",
+   "via_airway": "DCT",
+   "is_sid_star": "0",
+   "distance": "62",
+   "track_true": "150",
+   "track_mag": "149",
+   "heading_true": "155",
+   "heading_mag": "154",
+   "altitude_feet": "6000",
+   "ind_airspeed": "280",
+   "true_airspeed": "460",
+   "mach": "0.78",
+   "mach_thousandths": "0.78",
+   "wind_component": "-20",
+   "groundspeed": "440",
+   "time_leg": "00:08:00",
+   "time_total": "00:40:00",
+   "fuel_flow": "2400",
+   "fuel_leg": "320",
+   "fuel_totalused": "2000",
+   "fuel_min_onboard": "3000",
+   "fuel_plan_onboard": "5000",
+   "oat": "3",
+   "oat_isa_dev": "5",
+   "wind_dir": "263",
+   "wind_spd": "18",
+   "shear": "1",
+   "tropopause_feet": "36000",
+   "ground_height": "300",
+   "fir": "LFFF",
+   "fir_units": "N,F",
+   "fir_valid_levels": "",
+   "mora": "4000",
+   "wind_data": [
+    {
+     "altitude": "0",
+     "wind_dir": "258",
+     "wind_spd": "12",
+     "oat": "13"
+    },
+    {
+     "altitude": "5000",
+     "wind_dir": "263",
+     "wind_spd": "18",
+     "oat": "3"
+    },
+    {
+     "altitude": "10000",
+     "wind_dir": "268",
+     "wind_spd": "24",
+     "oat": "-7"
+    },
+    {
+     "altitude": "14000",
+     "wind_dir": "272",
+     "wind_spd": "29",
+     "oat": "-15"
+    },
+    {
+     "altitude": "18000",
+     "wind_dir": "276",
+     "wind_spd": "34",
+     "oat": "-23"
+    },
+    {
+     "altitude": "24000",
+     "wind_dir": "282",
+     "wind_spd": "42",
+     "oat": "-35"
+    },
+    {
+     "altitude": "30000",
+     "wind_dir": "288",
+     "wind_spd": "49",
+     "oat": "-47"
+    },
+    {
+     "altitude": "34000",
+     "wind_dir": "288",
+     "wind_spd": "54",
+     "oat": "-55"
+    },
+    {
+     "altitude": "39000",
+     "wind_dir": "288",
+     "wind_spd": "56",
+     "oat": "-52"
+    },
+    {
+     "altitude": "45000",
+     "wind_dir": "288",
+     "wind_spd": "46",
+     "oat": "-52"
+    }
+   ],
+   "fir_crossing": []
+  }
+ ],
+ "etops": "",
+ "weather": {
+  "orig_metar": "LFPG 121030Z 22015G27KT 190V250 3000 -RA BR BKN008 OVC015 09/08 Q1008 TEMPO 1500 RA BKN005",
+  "orig_taf": "",
+  "dest_metar": "LFMN 121030Z 06008KT CAVOK 16/05 Q1021 NOSIG",
+  "dest_taf": "",
+  "altn_metar": [
+   "LFML 121030Z 31022KT 9999 FEW030 SCT045 14/02 Q1019 NOSIG"
+  ],
+  "altn_taf": [
+   ""
+  ],
+  "toaltn_metar": "",
+  "toaltn_taf": "",
+  "eualtn_metar": "",
+  "eualtn_taf": "",
+  "etops_metar": [],
+  "etops_taf": []
+ }
+}

@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+# Fichiers crees par le plugin dans X-Plane
+XPWeather.ini
+XPWeather.log
