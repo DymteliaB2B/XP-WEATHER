@@ -4,6 +4,9 @@
 Tous les appels au SDK sont regroupes ici, avec des replis quand une fonction
 n'existe pas sous le nom attendu, pour que le reste du plugin reste testable.
 """
+import math
+
+from . import geo
 from .clouds import xp_arrays
 from .engine import AircraftState
 
@@ -273,6 +276,60 @@ class XPBridge(object):
                 return None
             vals[key] = [float(x) for x in v]
         return vals
+
+    def read_weather(self):
+        """Meteo actuellement appliquee par X-Plane (pour une prise de controle en vol).
+
+        Retourne un dict (valeur None si illisible ou aberrante), ou None.
+        """
+        w, l = self.w, self.layers
+
+        def sc(key):
+            ref = w.get(key)
+            if ref is None or not ref.ok:
+                return None
+            v = ref.get(None)
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                return None
+            return v if math.isfinite(v) else None
+
+        def lay(key):
+            ref = l.get(key)
+            if ref is None or not ref.ok:
+                return None
+            v = ref.get()
+            try:
+                v = [float(x) for x in v]
+            except (TypeError, ValueError):
+                return None
+            return v if len(v) == 3 and all(math.isfinite(x) for x in v) else None
+
+        cur = {}
+        q = sc("qnh")
+        cur["qnh_hpa"] = q * geo.HPA_PER_INHG if q is not None and 25.0 < q < 33.0 else None
+        t = sc("temp")
+        cur["temp_sl_c"] = t if t is not None and -80.0 < t < 70.0 else None
+        d = sc("dew")
+        cur["dew_sl_c"] = d if d is not None and -90.0 < d < 70.0 else None
+        v = sc("vis")
+        cur["visibility_m"] = v if v is not None and v > 0.0 else None
+        for key, name in (("rain", "rain"), ("thunder", "thunder"), ("turbpct", "turbulence_pct")):
+            x = sc(key)
+            cur[name] = geo.clamp(x, 0.0, 1.0) if x is not None else None
+        alts, dirs, spds = lay("wind_alt"), lay("wind_dir"), lay("wind_spd")
+        if alts and dirs and spds:
+            turb = lay("turb") or [0.0] * 3
+            gust = lay("shear_spd") or [0.0] * 3
+            var = lay("shear_dir") or [0.0] * 3
+            cur["wind_layers"] = [(alts[i], dirs[i], max(0.0, spds[i]), geo.clamp(turb[i], 0.0, 10.0),
+                                   max(0.0, gust[i]), geo.clamp(var[i], 0.0, 180.0)) for i in range(3)]
+        else:
+            cur["wind_layers"] = None
+        if all(x is None for x in cur.values()):
+            return None
+        return cur
 
     def forget_written(self):
         self._last_friction = None

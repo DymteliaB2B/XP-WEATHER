@@ -104,7 +104,21 @@ Si tu as une clé API IVAO, renseigne `[ivao] cle_api` pour passer par l'API v2.
 
 - **Transitions** : chaque paramètre rejoint sa cible avec un temps de réponse progressif et une
   vitesse de variation plafonnée. Le vent est lissé sous forme vectorielle, donc un passage du 350°
-  au 010° passe par le nord.
+  au 010° passe par le nord. Exemple mesuré pour un METAR qui passe brutalement de
+  `22015KT 9999 Q1008` à `04030KT 1500 +RA Q1022` (temps pour faire 90 % du chemin) :
+
+  | Paramètre | Transition |
+  |---|---|
+  | Pluie | ~2 min |
+  | Vent 220/15 → 040/30 (demi-tour complet) | ~4 min (au plus 12 kt par minute) |
+  | Visibilité 10 km → 1500 m | ~4 min |
+  | QNH 1008 → 1022 | ~13 min (au plus 1 hPa par minute) |
+
+  Tout est deux fois plus lent avec `douceur = 2`.
+- **Prise de main en vol** : si le plugin est activé en vol, ou si la météo SimBrief/IVAO arrive
+  après le décollage, il part de la météo que X-Plane applique à ce moment-là (même vent à l'altitude
+  de l'avion, même pression) et rejoint la nouvelle météo progressivement. Au sol, la météo est
+  appliquée immédiatement.
 - **Interpolation** : les METAR proches sont pondérés par l'inverse du carré de la distance.
   Sur la station où tu te trouves, c'est son METAR qui s'applique exactement.
 - **Vent** : X-Plane 11 n'a que 3 couches de vent. La couche 0 porte le vent de surface du METAR ;
@@ -117,7 +131,8 @@ Si tu as une clé API IVAO, renseigne `[ivao] cle_api` pour passer par l'API v2.
   les nuages d'**une seule station de référence** (la plus proche), et ne les change que si la
   différence est significative, au plus toutes les 10 minutes, et jamais sous 1000 ft sol en vol.
   Pas de pluie au-dessus des nuages, et la brume se dissipe en montant.
-- **Nouveau vol ou téléportation** : la météo du nouvel endroit est appliquée immédiatement.
+- **Nouveau vol ou téléportation** (déplacement de plus de 20 km d'un coup) : la météo du nouvel
+  endroit est appliquée immédiatement.
 - **Piste** : mouillée ou contaminée selon les précipitations du METAR.
 
 ## Dépannage

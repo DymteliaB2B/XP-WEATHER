@@ -12,6 +12,7 @@ import unittest
 from tests import FIXTURES
 from tests.fake_xp import FakeXP
 from xpweather import plugin as plugin_mod
+from xpweather.engine import interp_layers
 from xpweather.geo import FT_TO_M, distance_km, wind_to_uv
 from xpweather.sources import ivao as ivao_mod
 from xpweather.sources import simbrief
@@ -205,6 +206,66 @@ class SimbriefFlightTest(unittest.TestCase):
             for _ in range(10):
                 h.tick()
             self.assertEqual(len(fake.write_log), n)
+        finally:
+            h.close()
+
+    @staticmethod
+    def wind_at(fake, alt_m):
+        """(u, v) du vent que X-Plane applique a une altitude (couches lues dans le faux X-Plane)."""
+        layers = list(zip(fake.layer("wind_altitude_msl_m"), fake.layer("wind_direction_degt"),
+                          fake.layer("wind_speed_kt"), [0.0] * 3, [0.0] * 3, [0.0] * 3))
+        return interp_layers(layers, alt_m)[:2]
+
+    @staticmethod
+    def set_xp_weather(fake, layers, qnh_inhg):
+        """Simule la meteo appliquee par X-Plane lui-meme (meteo reelle, reglages...)."""
+        for k, (alt, d, spd) in enumerate(layers):
+            fake.refs["sim/weather/wind_altitude_msl_m[%d]" % k]["value"] = alt
+            fake.refs["sim/weather/wind_direction_degt[%d]" % k]["value"] = d
+            fake.refs["sim/weather/wind_speed_kt[%d]" % k]["value"] = spd
+        fake.refs["sim/weather/barometer_sealevel_inhg"]["value"] = qnh_inhg
+
+    def test_prise_de_controle_en_vol_sans_saut(self):
+        """Plugin active en vol (ou donnees recues apres le decollage) : aucun saut."""
+        fx = ofp_data().profile.fixes[5]
+        alt = 20000 * FT_TO_M
+        fake = FakeXP()
+        fake.set_aircraft(fx.lat, fx.lon, alt, alt - 300.0, False)
+        self.set_xp_weather(fake, [(1000.0, 90.0, 5.0), (4000.0, 120.0, 40.0), (9000.0, 150.0, 60.0)], 29.50)
+        before = self.wind_at(fake, alt)
+        h = Harness(SIMBRIEF_INI, fake)
+        cfg = h.app.cfg
+        try:
+            h.wait_ready()
+            after = self.wind_at(fake, alt)
+            self.assertLess(math.hypot(after[0] - before[0], after[1] - before[1]), 0.1)
+            self.assertAlmostEqual(h.snapshot()["qnh"], 29.50 * 33.8639, delta=0.01)
+
+            def fly(seconds, prev, prev_qnh):
+                for _ in range(int(seconds / DT)):
+                    h.tick()
+                    cur, qnh = self.wind_at(fake, alt), h.snapshot()["qnh"]
+                    self.assertLessEqual(math.hypot(cur[0] - prev[0], cur[1] - prev[1]),
+                                         cfg.wind_rate_kt_s * DT + 0.02)
+                    self.assertLessEqual(abs(qnh - prev_qnh), cfg.qnh_rate_hpa_s * DT + 0.003)
+                    prev, prev_qnh = cur, qnh
+                return prev
+
+            last = fly(1200.0, after, h.snapshot()["qnh"])
+            smp = ofp_data().profile.sample(fx.lat, fx.lon, alt)
+            self.assertLess(math.hypot(last[0] - smp.u, last[1] - smp.v), 2.0)
+
+            # Desactivation en vol, X-Plane change sa meteo, puis reactivation : toujours sans saut
+            fake.click("Piloter")
+            self.assertFalse(h.app.active)
+            self.set_xp_weather(fake, [(500.0, 300.0, 15.0), (6000.0, 300.0, 70.0), (11000.0, 300.0, 90.0)], 30.10)
+            before = self.wind_at(fake, alt)
+            fake.click("Piloter")
+            h.tick(0.05)
+            after = self.wind_at(fake, alt)
+            self.assertLess(math.hypot(after[0] - before[0], after[1] - before[1]), 0.1)
+            self.assertAlmostEqual(h.snapshot()["qnh"], 30.10 * 33.8639, delta=0.01)
+            fly(60.0, after, h.snapshot()["qnh"])
         finally:
             h.close()
 

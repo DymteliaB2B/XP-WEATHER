@@ -260,7 +260,7 @@ class XPWeatherPlugin(object):
         self.cfg.set_value("general", "actif", 1 if self.active else 0)
         if self.active:
             self.log("Activation par l'utilisateur")
-            self.engine.request_snap()
+            self.engine.request_takeover()
             self._start_source(force_clouds=True)
         else:
             self.log("Desactivation par l'utilisateur : X-Plane reprend sa meteo")
@@ -436,10 +436,10 @@ class XPWeatherPlugin(object):
             self.bridge.set_use_real(0)
             if self._owning:
                 self.log("La meteo reelle X-Plane a ete reactivee : le plugin reprend la main")
-                self.engine.request_snap()
+                self.engine.request_takeover()
         if not self._owning:
             self.log("Le plugin prend le controle de la meteo")
-            self.engine.request_snap()
+            self.engine.request_takeover()
         self._owning = True
 
     def _release_weather(self):
@@ -451,7 +451,7 @@ class XPWeatherPlugin(object):
                 pass
         self._owning = False
         self.engine.scheduler.reset()
-        self.engine.request_snap()
+        self.engine.request_takeover()
         self.bridge.forget_written()
 
     # ------------------------------------------------------------------
@@ -489,8 +489,14 @@ class XPWeatherPlugin(object):
 
         st = self.bridge.read_state()
         if st is not None and not st.paused and self.engine.ready:
+            # Prise de controle en vol : on lit d'abord la meteo que X-Plane
+            # applique, pour partir de la et eviter tout saut.
+            current = None
+            if not st.on_ground and (self.engine.takeover_pending or not self._owning
+                                     or self.bridge.get_use_real()):
+                current = self.bridge.read_weather()
             self._take_weather()
-            out = self.engine.update(st, dt, now)
+            out = self.engine.update(st, dt, now, current=current)
             if out is not None:
                 self.bridge.write(out, self.cfg)
                 if out.clouds is not None:

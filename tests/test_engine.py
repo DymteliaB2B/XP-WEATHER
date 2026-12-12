@@ -5,7 +5,7 @@ import unittest
 
 from tests import FIXTURES
 from xpweather.config import Config
-from xpweather.engine import AircraftState, WeatherEngine
+from xpweather.engine import AircraftState, WeatherEngine, interp_layers
 from xpweather.geo import FT_TO_M, ISA_LAPSE_C_PER_M, uv_to_wind, wind_to_uv
 from xpweather.metar import parse_metar
 from xpweather.model import Station, WeatherData
@@ -83,6 +83,59 @@ class EngineTest(unittest.TestCase):
         out = self.eng.update(ground(51.47, -0.46), 0.5, 0.5)
         self.assertAlmostEqual(out.qnh_hpa, 1025.0, delta=0.01)
         self.assertEqual(out.clouds[0].kind, "stratus")
+
+    @staticmethod
+    def xp_current(layers, qnh=1013.25):
+        """Meteo "actuelle" de X-Plane, telle que XPBridge.read_weather la retourne."""
+        return {"qnh_hpa": qnh, "temp_sl_c": 15.0, "dew_sl_c": 10.0, "visibility_m": 10000.0,
+                "rain": 0.0, "thunder": 0.0, "turbulence_pct": 0.0,
+                "wind_layers": [(alt, d, s, 0.0, 0.0, 0.0) for alt, d, s in layers]}
+
+    def test_prise_de_controle_en_vol_sans_saut(self):
+        data = ofp_data()
+        self.eng.set_data(data)
+        fx = data.profile.fixes[5]
+        h = 37000 * FT_TO_M
+        st = AircraftState(fx.lat, fx.lon, h, h - 100.0)
+        xp_layers = [(500.0, 90.0, 10.0), (5000.0, 90.0, 20.0), (12000.0, 90.0, 30.0)]
+        cur = self.xp_current(xp_layers, qnh=1000.0)
+        u0, v0 = interp_layers(cur["wind_layers"], h)[:2]
+        out = self.eng.update(st, 0.5, 0.0, current=cur)
+        # Premiere ecriture : le vent ressenti par l'avion est celui que X-Plane appliquait
+        d, s = xp_wind_at(out, h)
+        u, v = wind_to_uv(d, s)
+        rate = self.cfg.wind_rate_kt_s * 0.5
+        self.assertLess(((u - u0) ** 2 + (v - v0) ** 2) ** 0.5, rate + 0.05)
+        self.assertAlmostEqual(out.qnh_hpa, 1000.0, delta=self.cfg.qnh_rate_hpa_s * 0.5 + 1e-6)
+        self.assertIsNotNone(out.clouds)  # nuages appliques une fois, a la prise de controle
+        # Puis convergence progressive vers le vent de l'OFP, sans aucun saut
+        t, prev = 0.0, (u, v)
+        for _ in range(int(1200 / 0.5)):
+            t += 0.5
+            out = self.eng.update(st, 0.5, t)
+            u, v = wind_to_uv(*xp_wind_at(out, h))
+            self.assertLessEqual(((u - prev[0]) ** 2 + (v - prev[1]) ** 2) ** 0.5, rate + 0.05)
+            prev = (u, v)
+        smp = data.profile.sample(fx.lat, fx.lon, h)
+        self.assertLess(((u - smp.u) ** 2 + (v - smp.v) ** 2) ** 0.5, 2.0)
+
+    def test_prise_de_controle_au_sol_immediate(self):
+        self.eng.set_data(data_with(("LFLY 121030Z 18010KT 9999 SCT030 10/05 Q1010", 45.7, 5.1, 660)))
+        cur = self.xp_current([(500.0, 90.0, 30.0)] * 3, qnh=990.0)
+        out = self.eng.update(ground(45.7, 5.1), 0.5, 0.0, current=cur)
+        self.assertAlmostEqual(out.qnh_hpa, 1010.0)
+        self.assertAlmostEqual(out.wind_kt[0], 10.0, delta=0.01)
+
+    def test_interpolation_couches_xp(self):
+        layers = [(1000.0, 360.0, 10.0, 0.0, 0.0, 0.0), (3000.0, 360.0, 30.0, 4.0, 0.0, 0.0),
+                  (0.0, 360.0, 0.0, 0.0, 0.0, 0.0)]
+        u, v, turb = interp_layers(layers, 2000.0)[:3]
+        self.assertAlmostEqual(uv_to_wind(u, v)[1], 20.0, places=6)
+        self.assertAlmostEqual(turb, 2.0, places=6)
+        self.assertAlmostEqual(uv_to_wind(*interp_layers(layers, 9000.0)[:2])[1], 30.0, places=6)
+        # couches toutes a la meme altitude (X-Plane non initialise) : pas de division par zero
+        flat = [(0.0, 90.0, 5.0, 0.0, 0.0, 0.0)] * 3
+        self.assertAlmostEqual(uv_to_wind(*interp_layers(flat, 500.0)[:2])[1], 5.0, places=6)
 
     def test_croisiere_selon_ofp(self):
         data = ofp_data()

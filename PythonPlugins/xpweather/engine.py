@@ -71,6 +71,26 @@ def synthetic_wind_aloft(u_s, v_s, height_m):
     return geo.wind_to_uv((d + veer) % 360.0, min(spd, 80.0))
 
 
+def interp_layers(layers, alt_m):
+    """Valeurs des couches de vent X-Plane a une altitude (interpolation lineaire).
+
+    `layers` : liste de (altitude_m, direction, vitesse_kt, turbulence,
+    rafale_kt, variation_deg). Retourne (u, v, turbulence, rafale, variation).
+    """
+    pts = sorted(layers, key=lambda l: l[0])
+    vals = [(l[0],) + geo.wind_to_uv(l[1], l[2]) + tuple(l[3:6]) for l in pts]
+    if alt_m <= vals[0][0]:
+        return vals[0][1:]
+    if alt_m >= vals[-1][0]:
+        return vals[-1][1:]
+    for a, b in zip(vals, vals[1:]):
+        if a[0] <= alt_m <= b[0]:
+            span = b[0] - a[0]
+            t = (alt_m - a[0]) / span if span > 1e-6 else 0.0
+            return tuple(x + (y - x) * t for x, y in zip(a[1:], b[1:]))
+    return vals[-1][1:]
+
+
 class WeatherEngine(object):
     def __init__(self, cfg, log=None):
         self.cfg = cfg
@@ -78,7 +98,10 @@ class WeatherEngine(object):
         self.data = None
         self.extra_profile = None  # vents SimBrief utilises en mode IVAO
         self.scheduler = CloudScheduler()
-        self._snap_pending = True
+        # Application immediate (nouveau vol, teleportation)
+        self._snap_pending = False
+        # Prise de controle : immediate au sol, progressive en vol
+        self._takeover_pending = True
         self._last_pos = None
         self._cand = None
         self._cand_key = None
@@ -142,11 +165,25 @@ class WeatherEngine(object):
         if force_clouds:
             self.scheduler.force_next = True
         if first:
-            self._snap_pending = True
+            self._takeover_pending = True
 
     def request_snap(self):
         """Application immediate (nouveau vol, teleportation...)."""
         self._snap_pending = True
+
+    def request_takeover(self):
+        """Le plugin (re)prend la main sur la meteo.
+
+        Au sol, la meteo est appliquee immediatement. En vol, on part de la
+        meteo que X-Plane applique a cet instant (passee a update() via
+        `current`) et on rejoint la cible en douceur : aucun saut de vent ou
+        de pression ne vient destabiliser l'avion.
+        """
+        self._takeover_pending = True
+
+    @property
+    def takeover_pending(self):
+        return self._takeover_pending and not self._snap_pending
 
     @property
     def ready(self):
@@ -155,11 +192,21 @@ class WeatherEngine(object):
     # ------------------------------------------------------------------
     # Mise a jour
     # ------------------------------------------------------------------
-    def update(self, st, dt, now):
+    def update(self, st, dt, now, current=None):
+        """`current` : meteo lue dans X-Plane (voir XPBridge.read_weather), utile
+        seulement pour une prise de controle en vol."""
         if not self.ready:
             return None
         snap = self._snap_pending
-        if self._last_pos is not None and not snap:
+        seed = None
+        takeover = self._takeover_pending and not snap
+        if takeover:
+            if st.on_ground or not current:
+                snap = True
+            else:
+                seed = current
+                self.log("Prise de controle en vol : depart de la meteo actuelle de X-Plane, transition douce")
+        if self._last_pos is not None and not snap and not takeover:
             moved = geo.distance_km(self._last_pos[0], self._last_pos[1], st.lat, st.lon)
             if moved > 20.0 + 1.0 * max(dt, 0.0):
                 self.log("Deplacement de %.0f km detecte : application immediate de la meteo" % moved)
@@ -170,9 +217,10 @@ class WeatherEngine(object):
         neigh, radius = self._neighbours(st, now)
         station = self._pick_cloud_station(st)
         layers = self._layers_for(station)
-        self._compute(st, dt, snap, out, neigh, radius, station, layers)
-        out.clouds = self._clouds(st, now, snap, out, station, layers)
+        self._compute(st, dt, snap, out, neigh, radius, station, layers, seed)
+        out.clouds = self._clouds(st, now, snap or takeover, out, station, layers)
         self._snap_pending = False
+        self._takeover_pending = False
         self.last_output = out
         return out
 
@@ -206,7 +254,7 @@ class WeatherEngine(object):
         self._layers_cache = (station, layers)
         return layers
 
-    def _compute(self, st, dt, snap, out, neigh, radius, cloud_station, layers):
+    def _compute(self, st, dt, snap, out, neigh, radius, cloud_station, layers, seed=None):
         cfg = self.cfg
         weights = idw_weights(neigh, radius)
         pairs = list(zip(weights, [s for _, s in neigh]))
@@ -314,6 +362,8 @@ class WeatherEngine(object):
         turbpct_t = geo.clamp(turb_surf / 10.0, 0.0, 1.0)
 
         # --- lissage ---
+        if seed is not None:
+            self._seed(seed, alts, h)
         if snap:
             out.qnh_hpa = self.s_qnh.snap(qnh_t)
             out.temp_sl_c = self.s_temp.snap(t_sl_t)
@@ -364,6 +414,51 @@ class WeatherEngine(object):
             "targets": {"qnh": qnh_t, "temp_sl": t_sl_t, "vis": vis_t, "rain": rain_t,
                         "thunder": thunder_t, "wind_surface": geo.uv_to_wind(su, sv)},
         }
+
+    def _seed(self, cur, alts, alt_m):
+        """Part de la meteo actuelle de X-Plane (prise de controle en vol).
+
+        Le vent et la turbulence de X-Plane sont interpoles aux altitudes de
+        nos couches, puis les deux couches qui encadrent l'avion sont
+        corrigees pour que le vent a son altitude exacte soit inchange.
+        """
+        def put(sm, key):
+            val = cur.get(key)
+            if val is not None:
+                sm.value = float(val)
+
+        put(self.s_qnh, "qnh_hpa")
+        put(self.s_temp, "temp_sl_c")
+        if cur.get("temp_sl_c") is not None and cur.get("dew_sl_c") is not None:
+            self.s_spread.value = max(0.0, cur["temp_sl_c"] - cur["dew_sl_c"])
+        if cur.get("visibility_m"):
+            self.s_vis.value = math.log(max(1.0, cur["visibility_m"]))
+        put(self.s_rain, "rain")
+        put(self.s_thunder, "thunder")
+        put(self.s_turbpct, "turbulence_pct")
+        xl = cur.get("wind_layers")
+        if xl:
+            for i, alt in enumerate(alts):
+                u, v, turb, gust, var = interp_layers(xl, alt)
+                self.s_wind[i].u, self.s_wind[i].v = u, v
+                self.s_turb[i].value = turb
+                if i == 0:
+                    self.s_gust.value, self.s_var.value = gust, var
+            # Correction : vent a l'altitude de l'avion identique a celui de X-Plane
+            mine = [(a, ) + geo.uv_to_wind(sm.u, sm.v) + (0.0, 0.0, 0.0) for a, sm in zip(alts, self.s_wind)]
+            mu, mv = interp_layers(mine, alt_m)[:2]
+            xu, xv = interp_layers(xl, alt_m)[:2]
+            du, dv = xu - mu, xv - mv
+            if alt_m <= alts[0]:
+                idx = [0]
+            elif alt_m >= alts[-1]:
+                idx = [len(alts) - 1]
+            else:
+                k = 0 if alt_m < alts[1] else 1
+                idx = [k, k + 1]
+            for i in idx:
+                self.s_wind[i].u += du
+                self.s_wind[i].v += dv
 
     # ------------------------------------------------------------------
     # Nuages
