@@ -139,8 +139,11 @@ isolé, que le plugin n'utilise pas, demande une clé). Si tu en as une, tu peux
 
 ## Dépannage
 
-- **Journal du plugin** : `PythonPlugins/XPWeather.log` (METAR utilisés, nuages appliqués,
-  erreurs). Erreurs Python : `X-Plane 11/XPPython3Log.txt`.
+- **Journal du plugin** : `PythonPlugins/XPWeather.log`, réécrit à chaque lancement de X-Plane.
+  On y trouve les METAR utilisés, les nuages appliqués (avec le METAR d'origine), les erreurs, et
+  une ligne « Etat » par minute qui montre chaque valeur appliquée et la valeur visée
+  (`QNH 1002.0 -> 1017.0`, `vent avion 182/20 -> 271/51`...). Erreurs Python :
+  `X-Plane 11/XPPython3Log.txt`.
 - **« Identifiant SimBrief manquant »** : renseigne `[simbrief] utilisateur` puis *Recharger la
   configuration*.
 - **Erreur de certificat SSL sur Mac** : lance `Install Certificates.command` dans le dossier

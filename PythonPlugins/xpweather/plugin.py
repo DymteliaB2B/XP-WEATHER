@@ -8,7 +8,7 @@ import traceback
 from . import geo
 from .airports import AirportDB
 from .config import INI_NAME, Config
-from .engine import WeatherEngine
+from .engine import WeatherEngine, interp_layers
 from .sources import ivao, simbrief
 from .worker import Worker
 from .xpbridge import XPBridge
@@ -76,6 +76,7 @@ class XPWeatherPlugin(object):
         self._last_menu_update = 0.0
         self._menu_cache = {}
         self._verify_at = 0.0
+        self._state_log_at = 0.0
         self._observed_clouds = None
         self._last_rewrite = 0.0
         self._errors = 0
@@ -501,12 +502,15 @@ class XPWeatherPlugin(object):
                 if out.clouds is not None:
                     arr = self.bridge.write_clouds(out.clouds, self.cfg)
                     sky = " ".join(c.describe(self.engine.cloud_station.elev_m) for c in out.clouds) or "ciel clair"
-                    self.log("Nuages appliques (%s) : %s | type=%s couverture=%s" % (
-                        self.engine.cloud_station.icao, sky, arr["type"], ["%.1f" % c for c in arr["coverage"]]))
+                    cs = self.engine.cloud_station
+                    self.log("Nuages appliques (%s) : %s | type=%s couverture=%s | METAR %s" % (
+                        cs.icao, sky, arr["type"], ["%.1f" % c for c in arr["coverage"]],
+                        getattr(cs.metar, "raw", "?")))
                     self._observed_clouds = None
                     self._verify_at = now + 3.0
                 else:
                     self._verify_clouds(now)
+                self._log_state(st, out, now)
 
         self._refresh_menu_periodic(now)
         if building:
@@ -517,6 +521,43 @@ class XPWeatherPlugin(object):
             time.sleep(0.003)
             return 0.1
         return 0.5
+
+    def _log_state(self, st, out, now, period=60.0):
+        """Une ligne par minute : valeurs appliquees -> cibles (pour suivre les transitions)."""
+        if now < self._state_log_at:
+            return
+        self._state_log_at = now + period
+        try:
+            alts = out.wind_alt_m
+            cur = [(a, d, s, t, 0.0, 0.0) for a, d, s, t in zip(alts, out.wind_dir, out.wind_kt, out.turbulence)]
+            u, v, turb = interp_layers(cur, st.alt_m)[:3]
+            tg = out.info.get("targets", {})
+            winds, turbs = tg.get("winds"), tg.get("turbs")
+            if winds and turbs:
+                tgt = [(a,) + geo.uv_to_wind(w[0], w[1]) + (t, 0.0, 0.0) for a, w, t in zip(alts, winds, turbs)]
+                tu, tv, tturb = interp_layers(tgt, st.alt_m)[:3]
+            else:
+                tu, tv, tturb = u, v, turb
+
+            def wind(a, b):
+                d, s = geo.uv_to_wind(a, b)
+                return "%03.0f/%.0f" % (d % 360.0, s)
+
+            def vis(m):
+                return ("%.0f km" % (m / 1000.0)) if m >= 5000 else ("%.0f m" % m)
+
+            info = out.info
+            sky = info.get("clouds_waiting") or ""
+            self.log("Etat : %5.0f ft (%s, %.0f ft sol) | %s a %.0f km | QNH %.1f -> %.1f | vent avion %s -> %s"
+                     " | visi %s -> %s | pluie %.2f -> %.2f | turb %.1f -> %.1f%s" % (
+                         st.alt_m / geo.FT_TO_M, "sol" if st.on_ground else "vol", st.agl_m / geo.FT_TO_M,
+                         info.get("nearest", "?"), info.get("nearest_km", 0.0),
+                         out.qnh_hpa, tg.get("qnh", out.qnh_hpa), wind(u, v), wind(tu, tv),
+                         vis(out.visibility_m), vis(tg.get("vis", out.visibility_m)),
+                         out.rain, tg.get("rain", out.rain), turb, tturb,
+                         (" | nuages en attente : %s" % sky) if sky else ""))
+        except Exception as e:
+            self.log("Etat : indisponible (%s)" % e)
 
     def _refresh_menu_periodic(self, now):
         if now - self._last_menu_update >= 2.0:

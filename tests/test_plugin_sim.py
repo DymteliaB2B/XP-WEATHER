@@ -252,6 +252,11 @@ class SimbriefFlightTest(unittest.TestCase):
                 return prev
 
             last = fly(1200.0, after, h.snapshot()["qnh"])
+            with io.open(os.path.join(h.dir, "XPWeather.log"), encoding="utf-8") as f:
+                log = f.read()
+            self.assertGreaterEqual(log.count("Etat : "), 20)  # une ligne par minute
+            self.assertNotIn("indisponible", log)
+            self.assertIn("| METAR LF", log)  # METAR de la station des nuages
             smp = ofp_data().profile.sample(fx.lat, fx.lon, alt)
             self.assertLess(math.hypot(last[0] - smp.u, last[1] - smp.v), 2.0)
 

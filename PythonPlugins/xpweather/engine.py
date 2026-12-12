@@ -412,7 +412,8 @@ class WeatherEngine(object):
             "nearest_km": neigh[0][0] if neigh else 0.0,
             "profile_weight": prof_weight,
             "targets": {"qnh": qnh_t, "temp_sl": t_sl_t, "vis": vis_t, "rain": rain_t,
-                        "thunder": thunder_t, "wind_surface": geo.uv_to_wind(su, sv)},
+                        "thunder": thunder_t, "wind_surface": geo.uv_to_wind(su, sv),
+                        "winds": winds, "turbs": turbs},
         }
 
     def _seed(self, cur, alts, alt_m):
