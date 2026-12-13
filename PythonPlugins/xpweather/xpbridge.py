@@ -20,12 +20,12 @@ REGEN_COMMAND = "sim/operation/regen_weather"
 # finale soit exacte sans reecrire en permanence une valeur qui derive.
 WRITE_EPS = {
     "qnh": 0.005,       # inHg (~0.17 hPa, ~5 ft a l'altimetre)
-    "temp": 0.1,        # degC (temperature et point de rosee)
+    "temp": 0.25,       # degC (temperature et point de rosee)
     "vis": 0.05,        # ecart relatif (5 %)
     "rain": 0.05,
     "thunder": 0.05,
     "turbpct": 0.02,
-    "wind_alt": 150.0,  # m : les couches qui encadrent l'avion sont a +-450 m
+    "wind_alt": 150.0,  # m (la couche de surface suit le relief des stations)
     "wind_uv": 0.35,    # kt par composante (~0.5 kt de vent)
     "shear_dir": 2.0,   # deg
     "shear_spd": 0.3,   # kt
@@ -44,6 +44,11 @@ HOLD_BIG = {"vis": math.log(2.0) / WRITE_EPS["vis"],
 VISUAL_GROUPS = tuple(HOLD_BIG)
 HOLD_SETTLE_S = 60.0
 HOLD_SETTLE_MIN = 2.0
+# Couches de vent : seul compte le vent que ressent l'avion (X-Plane interpole
+# entre les couches). Une couche qui ne le touche pas n'est reecrite que pour un
+# ecart FAR_LAYER_FACTOR fois plus grand (vent de surface vu de la croisiere...).
+FAR_LAYER_FACTOR = 10.0
+LAYER_FELT_KEYS = ("wind_uv", "wind_uv", "shear_dir", "shear_spd", "turb")
 # X-Plane ne renvoie pas toujours tout de suite la valeur qu'on vient d'ecrire :
 # on attend un peu avant de comparer.
 VERIFY_DELAY_S = 5.0
@@ -303,11 +308,38 @@ class XPBridge(object):
             worst = max(worst, d / WRITE_EPS[key])
         return worst
 
-    def _due(self, group, vals, now, hold=False):
+    @staticmethod
+    def _felt(vals, alt_m):
+        """Valeurs des couches de vent a une altitude, interpolees comme X-Plane."""
+        rows = sorted(([v for _, v in vals[i:i + 6]] for i in range(0, len(vals), 6)),
+                      key=lambda r: r[0])
+        if alt_m <= rows[0][0]:
+            res = rows[0][1:]
+        elif alt_m >= rows[-1][0]:
+            res = rows[-1][1:]
+        else:
+            res = rows[-1][1:]
+            for a, b in zip(rows, rows[1:]):
+                if a[0] <= alt_m <= b[0]:
+                    t = (alt_m - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 0.0
+                    res = [x + (y - x) * t for x, y in zip(a[1:], b[1:])]
+                    break
+        return list(zip(LAYER_FELT_KEYS, res))
+
+    def _layer_measure(self, alt_m):
+        if alt_m is None:
+            return self._worst
+
+        def measure(old, new):
+            far = self._worst(old, new) / FAR_LAYER_FACTOR
+            return max(far, self._worst(self._felt(old, alt_m), self._felt(new, alt_m)))
+        return measure
+
+    def _due(self, group, vals, now, hold=False, measure=None):
         prev = self._written.get(group)
         if prev is None or len(prev[0]) != len(vals):
             return True
-        worst = self._worst(prev[0], vals)
+        worst = (measure or self._worst)(prev[0], vals)
         if worst >= (HOLD_BIG[group] - 1e-6 if hold else 1.0):
             return True
         mark = self._moving.get(group)
@@ -318,11 +350,12 @@ class XPBridge(object):
             return worst >= HOLD_SETTLE_MIN and now - mark[1] >= HOLD_SETTLE_S
         return worst >= SETTLE_MIN and now - mark[1] >= WRITE_SETTLE_S
 
-    def write(self, out, cfg, now=0.0, hold_visual=False):
+    def write(self, out, cfg, now=0.0, hold_visual=False, alt_m=None):
         """Ecrit la meteo dans X-Plane, seulement ce qui a change.
 
         `hold_visual` : en vol, visibilite, pluie et orages attendent les nuages
-        (voir VISUAL_GROUPS)."""
+        (voir VISUAL_GROUPS). `alt_m` : altitude de l'avion, pour juger les
+        couches de vent sur le vent qu'il ressent (voir FAR_LAYER_FACTOR)."""
         w, l = self.w, self.layers
         dew = min(out.dew_sl_c, out.temp_sl_c)
         groups = (
@@ -342,7 +375,7 @@ class XPBridge(object):
         # Couches de vent : ecrites ensemble (altitudes et valeurs vont de pair)
         vals = self._layer_values(out.wind_alt_m, out.wind_dir, out.wind_kt,
                                   out.shear_dir, out.shear_kt, out.turbulence)
-        if self._due("layers", vals, now):
+        if self._due("layers", vals, now, measure=self._layer_measure(alt_m)):
             l["wind_alt"].set(out.wind_alt_m)
             l["wind_dir"].set(out.wind_dir)
             l["wind_spd"].set(out.wind_kt)

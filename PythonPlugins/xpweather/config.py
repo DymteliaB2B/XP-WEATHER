@@ -63,7 +63,7 @@ nuages_gel_sous_ft_agl = 1000
 visibilite_max_m = 40000
 ; 1 = la brume se dissipe progressivement en montant (au-dessus de 5000 ft sol)
 visibilite_en_altitude = 1
-; 1 = en croisière, température calée sur celle de l'OFP SimBrief
+; 1 = en croisière, température calée sur celle de l'OFP SimBrief (à son niveau de croisière)
 temperature_altitude = 1
 ; Multiplicateur de turbulence (0 = aucune, 1 = normal, 2 = forte)
 turbulence_facteur = 1.0

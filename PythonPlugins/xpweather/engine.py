@@ -13,6 +13,11 @@ from .smoothing import LogSmoother, Smoother, VectorSmoother
 DEFAULT_QNH = 1013.25
 DEFAULT_TEMP_SL = 15.0
 DEFAULT_SPREAD = 5.0
+# Couches de vent fixes, comme dans la fenetre meteo de X-Plane : X-Plane
+# interpole lui-meme le vent entre elles selon l'altitude de l'avion, le plugin
+# n'a rien a reecrire pendant une montee ou une descente.
+WIND_LAYER1_M = 3000.0  # ~FL100
+WIND_LAYER2_M = 9500.0  # ~FL310, ou le niveau de croisiere de l'OFP
 
 
 class AircraftState(object):
@@ -316,11 +321,13 @@ class WeatherEngine(object):
         if prof is None and self.data.source == "ivao" and cfg.simbrief_winds_in_ivao:
             prof = self.extra_profile
 
-        # Couches de vent : 0 = surface, 1 et 2 encadrent l'avion
+        # Couches de vent fixes : 0 = surface, 1 = ~FL100, 2 = croisiere
         l0 = self.s_l0.snap(elev_t + 150.0) if (snap or self.s_l0.value is None) else self.s_l0.update(elev_t + 150.0, dt)
         h = st.alt_m
-        l1 = max(l0 + 600.0, h - 450.0)
-        l2 = max(l1 + 900.0, h + 450.0)
+        cruise_m = getattr(prof, "cruise_m", None) if prof is not None else None
+        ref_alt = cruise_m or WIND_LAYER2_M
+        l1 = max(l0 + 600.0, WIND_LAYER1_M)
+        l2 = max(l1 + 900.0, ref_alt)
         alts = [l0, l1, l2]
 
         winds = [(su, sv)]
@@ -341,8 +348,12 @@ class WeatherEngine(object):
             winds.append((u, v))
             turbs.append(geo.clamp(turb * tfac, 0.0, 10.0))
 
+        # Temperature en altitude : celle de l'OFP au niveau de croisiere. X-Plane
+        # en deduit lui-meme les temperatures intermediaires (gradient standard),
+        # donc rien a reecrire pendant la montee une fois au-dessus de la couche
+        # de transition.
         if prof is not None and len(prof) and cfg.temperature_aloft:
-            smp = prof.sample(st.lat, st.lon, h)
+            smp = prof.sample(st.lat, st.lon, ref_alt)
             if smp is not None and smp.oat is not None:
                 prof_weight = geo.clamp(1.0 - (smp.dist_km - 150.0) / 150.0, 0.0, 1.0)
                 oat_here = smp.oat
@@ -350,7 +361,7 @@ class WeatherEngine(object):
         # Temperature : METAR pres du sol, OFP en altitude
         t_sl_t = t_sl_surface
         if oat_here is not None and prof_weight > 0:
-            t_sl_aloft = oat_here + geo.ISA_LAPSE_C_PER_M * min(max(h, 0.0), geo.TROPOPAUSE_M)
+            t_sl_aloft = oat_here + geo.ISA_LAPSE_C_PER_M * min(max(ref_alt, 0.0), geo.TROPOPAUSE_M)
             a = geo.clamp((st.agl_m - 900.0) / 1800.0, 0.0, 1.0) * prof_weight
             t_sl_t = geo.lerp(t_sl_surface, t_sl_aloft, a)
 

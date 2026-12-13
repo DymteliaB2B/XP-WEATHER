@@ -165,7 +165,9 @@ def parse_ofp(ofp):
 
     raw_fixes = []
     max_alt = 0.0
+    planned_ft = 0.0
     for fx in _fixes(ofp):
+        planned_ft = max(planned_ft, _num(fx.get("altitude_feet"), 0.0) or 0.0)
         lat, lon = _num(fx.get("pos_lat")), _num(fx.get("pos_long"))
         levels = _levels(fx)
         if lat is None or lon is None or not levels:
@@ -185,5 +187,10 @@ def parse_ofp(ofp):
     generated = _s(params.get("time_generated"))
     if generated:
         label += " (OFP %sZ)" % generated.replace("T", " ")[:16]
-    profile = WindProfile(fixes, label=label) if fixes else None
+    general = ofp.get("general") if isinstance(ofp.get("general"), dict) else {}
+    cruise_ft = _num(general.get("initial_altitude"), 0.0) or planned_ft
+    if 0.0 < cruise_ft <= 700.0:
+        cruise_ft *= 100.0  # niveau de vol
+    cruise_m = cruise_ft * FT_TO_M if cruise_ft > 0.0 else None
+    profile = WindProfile(fixes, label=label, cruise_m=cruise_m) if fixes else None
     return WeatherData("simbrief", stations, profile=profile, label=label, route_icaos=route)

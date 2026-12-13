@@ -106,9 +106,10 @@ class ProfileSample(object):
 class WindProfile(object):
     """Vents/temperatures en altitude le long d'une route (OFP SimBrief)."""
 
-    def __init__(self, fixes, label=""):
+    def __init__(self, fixes, label="", cruise_m=None):
         self.fixes = [f for f in fixes if f.alts_m]
         self.label = label
+        self.cruise_m = cruise_m  # niveau de croisiere de l'OFP (m), si connu
 
     def __len__(self):
         return len(self.fixes)

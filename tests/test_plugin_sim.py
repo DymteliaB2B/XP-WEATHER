@@ -13,7 +13,7 @@ from tests import FIXTURES
 from tests.fake_xp import FakeXP
 from xpweather import plugin as plugin_mod
 from xpweather.engine import interp_layers
-from xpweather.xpbridge import WRITE_EPS, WRITE_SETTLE_S, XPBridge
+from xpweather.xpbridge import FAR_LAYER_FACTOR, WRITE_EPS, WRITE_SETTLE_S, XPBridge
 from xpweather.engine import Output
 
 # Plus grande variation entre deux ecritures : le seuil d'ecriture (+ la vitesse max)
@@ -111,7 +111,8 @@ class SimbriefFlightTest(unittest.TestCase):
 
         phases = [("sol_depart", 300.0), ("vol", flight_s), ("sol_arrivee", 300.0)]
         prev = h.snapshot()
-        max_jump = {"qnh": 0.0, "temp": 0.0, "wind": 0.0, "vis_ratio": 1.0, "vis_ratio_sol": 1.0}
+        max_jump = {"qnh": 0.0, "temp": 0.0, "wind": 0.0, "wind_layer": 0.0, "vis_ratio": 1.0,
+                    "vis_ratio_sol": 1.0}
         for name, dur in phases:
             steps = int(dur / DT)
             for k in range(steps):
@@ -141,10 +142,16 @@ class SimbriefFlightTest(unittest.TestCase):
                 cur = h.snapshot()
                 max_jump["qnh"] = max(max_jump["qnh"], abs(cur["qnh"] - prev["qnh"]))
                 max_jump["temp"] = max(max_jump["temp"], abs(cur["temp"] - prev["temp"]))
-                for i in range(3):
+                # Vent ressenti par l'avion (meme altitude avant/apres)
+                a = interp_layers(list(zip(prev["wind_alt"], prev["wind_dir"], prev["wind_spd"],
+                                           [0.0] * 3, [0.0] * 3, [0.0] * 3)), alt)[:2]
+                b = interp_layers(list(zip(cur["wind_alt"], cur["wind_dir"], cur["wind_spd"],
+                                           [0.0] * 3, [0.0] * 3, [0.0] * 3)), alt)[:2]
+                max_jump["wind"] = max(max_jump["wind"], math.hypot(a[0] - b[0], a[1] - b[1]))
+                for i in range(3):  # couches eloignees : ecart plus grand permis
                     a = wind_to_uv(prev["wind_dir"][i], prev["wind_spd"][i])
                     b = wind_to_uv(cur["wind_dir"][i], cur["wind_spd"][i])
-                    max_jump["wind"] = max(max_jump["wind"], math.hypot(a[0] - b[0], a[1] - b[1]))
+                    max_jump["wind_layer"] = max(max_jump["wind_layer"], math.hypot(a[0] - b[0], a[1] - b[1]))
                 r = cur["vis"] / prev["vis"]
                 if gnd:
                     max_jump["vis_ratio_sol"] = max(max_jump["vis_ratio_sol"], r, 1.0 / r)
@@ -185,6 +192,7 @@ class SimbriefFlightTest(unittest.TestCase):
             self.assertLessEqual(jumps["qnh"], cfg.qnh_rate_hpa_s * DT + STEP_QNH_HPA + 0.003)
             self.assertLessEqual(jumps["temp"], cfg.temp_rate_c_s * DT + WRITE_EPS["temp"] + 1e-3)
             self.assertLessEqual(jumps["wind"], cfg.wind_rate_kt_s * DT + STEP_WIND_KT + 0.02)
+            self.assertLessEqual(jumps["wind_layer"], FAR_LAYER_FACTOR * STEP_WIND_KT + 0.1)
             self.assertLessEqual(jumps["vis_ratio_sol"], math.exp(0.02 * DT + WRITE_EPS["vis"]) + 1e-3)
             # En vol, la visibilite attend les nuages, ou change au plus du simple au double
             self.assertLessEqual(jumps["vis_ratio"], 2.0 * math.exp(0.02 * DT) + 1e-3)
@@ -271,8 +279,15 @@ class SimbriefFlightTest(unittest.TestCase):
             self.assertGreaterEqual(log.count("Etat : "), 20)  # une ligne par minute
             self.assertNotIn("indisponible", log)
             self.assertIn("| METAR LF", log)  # METAR de la station des nuages
-            smp = ofp_data().profile.sample(fx.lat, fx.lon, alt)
-            self.assertLess(math.hypot(last[0] - smp.u, last[1] - smp.v), 2.0)
+            # Vent a l'avion = interpolation par X-Plane des vents OFP aux couches fixes
+            prof = ofp_data().profile
+            alts = fake.layer("wind_altitude_msl_m")
+            s1, s2 = prof.sample(fx.lat, fx.lon, alts[1]), prof.sample(fx.lat, fx.lon, alts[2])
+            t = (alt - alts[1]) / (alts[2] - alts[1])
+            exp = (s1.u + (s2.u - s1.u) * t, s1.v + (s2.v - s1.v) * t)
+            self.assertLess(math.hypot(last[0] - exp[0], last[1] - exp[1]), 1.0)
+            smp = prof.sample(fx.lat, fx.lon, alt)
+            self.assertLess(math.hypot(last[0] - smp.u, last[1] - smp.v), 5.0)
 
             # Desactivation en vol, X-Plane change sa meteo, puis reactivation : toujours sans saut
             fake.click("Piloter")
@@ -596,6 +611,21 @@ class HoldVisualTest(WriteThresholdTest):
         out.visibility_m *= 1.3
         b.write(out, cfg, t + 100.0, hold_visual=False)
         self.assertAlmostEqual(self.xp.value(vis_ref), out.visibility_m, delta=1.0)
+
+    def test_couches_jugees_sur_le_vent_ressenti(self):
+        b, out, cfg = self.b, self.out, self.cfg  # couches a 500, 3000 et 4000 m
+        b.write(out, cfg, 0.0, alt_m=10000.0)
+        n = self.writes()
+        out.wind_kt[0] += 2.0  # vent de surface, avion en croisiere au-dessus : ignore
+        b.write(out, cfg, 1.0, alt_m=10000.0)
+        self.assertEqual(self.writes(), n)
+        out.wind_kt[2] += 1.0  # couche de l'avion : ecrite tout de suite
+        b.write(out, cfg, 2.0, alt_m=10000.0)
+        self.assertGreater(self.writes(), n)
+        n = self.writes()
+        out.wind_kt[0] += 4.0  # ecart total 6 kt sur une couche eloignee : ecrit quand meme
+        b.write(out, cfg, 3.0, alt_m=10000.0)
+        self.assertGreater(self.writes(), n)
 
     def test_derive_lente_non_reecrite(self):
         b, out, cfg = self.b, self.out, self.cfg

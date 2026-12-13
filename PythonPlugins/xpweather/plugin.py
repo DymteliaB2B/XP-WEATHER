@@ -516,7 +516,7 @@ class XPWeatherPlugin(object):
             if out is not None:
                 # En vol, visibilite/pluie/orages attendent le prochain changement de nuages
                 hold = (not st.on_ground) and out.clouds is None and self.cfg.hold_visual_in_flight
-                self.bridge.write(out, self.cfg, now, hold_visual=hold)
+                self.bridge.write(out, self.cfg, now, hold_visual=hold, alt_m=st.alt_m)
                 if out.clouds is not None:
                     arr = self.bridge.write_clouds(out.clouds, self.cfg)
                     regen = self._regen()

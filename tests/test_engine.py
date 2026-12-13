@@ -153,12 +153,27 @@ class EngineTest(unittest.TestCase):
         d0, s0 = uv_to_wind(smp.u, smp.v)
         self.assertAlmostEqual(d, d0, delta=2.0)
         self.assertAlmostEqual(s, s0, delta=2.0)
-        # couches 1 et 2 encadrent l'avion
-        self.assertLess(out.wind_alt_m[1], h)
-        self.assertGreater(out.wind_alt_m[2], h)
+        # couches fixes : ~FL100 et niveau de croisiere de l'OFP (FL370)
+        self.assertAlmostEqual(out.wind_alt_m[1], 3000.0, delta=1.0)
+        self.assertAlmostEqual(out.wind_alt_m[2], data.profile.cruise_m, delta=1.0)
+        self.assertAlmostEqual(data.profile.cruise_m, h, delta=1.0)
         # brume dissipee et pas de pluie au-dessus des nuages
         self.assertGreater(out.visibility_m, 39000.0)
         self.assertEqual(out.rain, 0.0)
+
+    def test_montee_sans_reecriture(self):
+        """Couches de vent et temperature ne dependent pas de l'altitude de l'avion :
+        X-Plane interpole lui-meme, rien ne change pendant la montee."""
+        data = ofp_data()
+        self.eng.set_data(data)
+        fx = data.profile.fixes[5]
+        outs = []
+        for i, ft in enumerate((12000, 20000, 30000)):
+            h = ft * FT_TO_M
+            out = self.eng.update(AircraftState(fx.lat, fx.lon, h, h - 100.0), 0.5, i * 0.5)
+            outs.append((list(out.wind_alt_m), list(out.wind_kt), list(out.wind_dir), out.temp_sl_c))
+        self.assertEqual(outs[0], outs[1])
+        self.assertEqual(outs[1], outs[2])
 
     def test_pluie_sous_les_nuages(self):
         self.eng.set_data(data_with(("LFPG 121030Z 22015KT 3000 RA BKN008 OVC015 09/08 Q1008", 49.0, 2.55, 392)))

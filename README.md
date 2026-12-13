@@ -117,7 +117,7 @@ isolé, que le plugin n'utilise pas, demande une clé). Si tu en as une, tu peux
   | QNH 1008 → 1022 | ~13 min (au plus 1 hPa par minute) |
 
   Tout est deux fois plus lent avec `douceur = 2`. Le plugin n'envoie une valeur à X-Plane que
-  lorsqu'elle a assez changé pour compter (0,17 hPa, 0,5 kt de vent, 5 % de visibilité...), et le
+  lorsqu'elle a assez changé pour compter (0,17 hPa, 0,25 °C, 0,5 kt de vent, 5 % de visibilité...), et le
   petit reste une fois la valeur stabilisée : avec une météo stable, il n'écrit plus rien, ce qui
   laisse X-Plane dessiner ses nuages tranquillement.
 - **Prise de main en vol** : si le plugin est activé en vol, ou si la météo SimBrief/IVAO arrive
@@ -126,12 +126,19 @@ isolé, que le plugin n'utilise pas, demande une clé). Si tu en as une, tu peux
   appliquée immédiatement.
 - **Interpolation** : les METAR proches sont pondérés par l'inverse du carré de la distance.
   Sur la station où tu te trouves, c'est son METAR qui s'applique exactement.
-- **Vent** : X-Plane 11 n'a que 3 couches de vent. La couche 0 porte le vent de surface du METAR ;
-  les couches 1 et 2 sont placées juste en dessous et juste au-dessus de l'avion, et suivent ta
-  montée et ta descente avec les valeurs du profil SimBrief.
+- **La météo de X-Plane est coupée** : le plugin désactive la météo réelle de X-Plane (elle est
+  rétablie quand tu le désactives). X-Plane ne fait plus que dessiner et simuler la météo que le
+  plugin lui donne : nuages, vent, pression, température...
+- **Vent** : X-Plane 11 n'a que 3 couches de vent. Comme dans sa fenêtre météo, elles sont à
+  des altitudes fixes : surface (vent du METAR), environ FL100, et le niveau de croisière de l'OFP
+  (FL310 sans OFP), avec les vents du profil SimBrief. Entre deux couches, c'est X-Plane qui
+  calcule le vent selon ton altitude : en montée et en descente, le plugin n'a rien à écrire. Il ne
+  réécrit les couches que si le vent ressenti par l'avion change ; une couche loin de l'avion
+  (le vent de surface vu de la croisière) n'est mise à jour que pour un écart nettement plus grand.
 - **Température** : près du sol, celle des METAR. En croisière, X-Plane 11 ne connaissant que la
-  température au niveau de la mer, le plugin la règle pour que la température extérieure à ton
-  altitude soit celle de l'OFP (écart ISA réaliste).
+  température au niveau de la mer, le plugin la règle pour que la température extérieure au niveau
+  de croisière de l'OFP soit celle de l'OFP (écart ISA réaliste) ; X-Plane en déduit lui-même les
+  températures intermédiaires.
 - **Nuages** : X-Plane 11 reconstruit ses nuages chaque fois qu'un plugin lui écrit certaines valeurs
   météo, même identiques ; les réécrire en permanence les fait clignoter. Le plugin n'écrit donc que
   ce qui change vraiment, et si X-Plane ajuste lui-même une valeur, il ne la réécrit pas en boucle.
