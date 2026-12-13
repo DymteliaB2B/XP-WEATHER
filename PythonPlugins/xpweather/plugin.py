@@ -91,6 +91,8 @@ class XPWeatherPlugin(object):
         self._nav_iter = None
         self._ivao_next = 0.0
         self._simbrief_data = None
+        self._ivao_status = None  # "IVAO n METAR (maj hh:mm)"
+        self._winds_note = ""  # vents SimBrief en mode IVAO : etat a afficher
         self._force_clouds = False
         self.original_use_real = None
         self._owning = False
@@ -328,6 +330,9 @@ class XPWeatherPlugin(object):
                 self.set_status("Lecture des aéroports X-Plane...")
             if cfg.simbrief_winds_in_ivao and cfg.simbrief_user:
                 self._request_simbrief()
+            else:
+                self.engine.extra_profile = None
+                self._winds_note = ""
 
     def _request_simbrief(self):
         user = self.cfg.simbrief_user
@@ -366,6 +371,8 @@ class XPWeatherPlugin(object):
                 self.set_status(str(res), error=True)
             else:
                 self.log("Vents SimBrief indisponibles en mode IVAO : %s" % res)
+                self._winds_note = " | vents SimBrief indisponibles (voir journal)"
+                self._show_ivao_status()
             return
         self._simbrief_data = res
         nfix = len(res.profile) if res.profile is not None else 0
@@ -382,7 +389,31 @@ class XPWeatherPlugin(object):
             self.set_status("SimBrief %s" % res.label)
             self._check_route(res)
         else:
-            self.engine.extra_profile = res.profile
+            self._use_ofp_winds(res)
+
+    def _use_ofp_winds(self, res):
+        """Mode IVAO : vents et temperatures en altitude de l'OFP SimBrief."""
+        self.engine.extra_profile = res.profile
+        route = "-".join(res.route_icaos) or "OFP"
+        if res.profile is None or not len(res.profile):
+            self.log("OFP SimBrief %s sans vents en altitude : vents estimes" % route)
+            self._winds_note = " | OFP sans vents"
+        else:
+            st = self.bridge.read_state()
+            loc = res.profile.locate(st.lat, st.lon) if st is not None else None
+            if loc is not None and loc[2] > 300.0:
+                self.log("Attention : l'avion est a %.0f km de la route de l'OFP SimBrief %s : vents en "
+                         "altitude estimes tant que tu n'es pas pres de sa route (genere un OFP pour ce vol)"
+                         % (loc[2], route))
+                self._winds_note = " | OFP %s loin d'ici" % route
+            else:
+                self.log("Mode IVAO : vents et temperatures en altitude de l'OFP SimBrief %s" % route)
+                self._winds_note = " + vents OFP %s" % route
+        self._show_ivao_status()
+
+    def _show_ivao_status(self):
+        if self._ivao_status and self.cfg.source == "ivao":
+            self.set_status(self._ivao_status + self._winds_note)
 
     def _check_route(self, data):
         st = self.bridge.read_state()
@@ -406,7 +437,8 @@ class XPWeatherPlugin(object):
             return
         self.engine.set_data(res, force_clouds=self._force_clouds)
         self._force_clouds = False
-        self.set_status("IVAO %d METAR (maj %s)" % (len(res.stations), time.strftime("%H:%M")))
+        self._ivao_status = "IVAO %d METAR (maj %s)" % (len(res.stations), time.strftime("%H:%M"))
+        self._show_ivao_status()
         self.log("METAR IVAO : %d stations positionnees" % len(res.stations))
 
     # ------------------------------------------------------------------

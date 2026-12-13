@@ -96,11 +96,29 @@ Le plugin télécharge **tous les METAR du réseau IVAO** (environ 5000 stations
 aéroports viennent de la base de navigation de X-Plane : au premier passage en mode IVAO, quelques
 secondes de lecture sont nécessaires.
 
-Si `[simbrief] utilisateur` est renseigné, les **vents en altitude de ton OFP** sont aussi utilisés
-en mode IVAO quand tu voles près de sa route (désactivable avec `vents_altitude_en_mode_ivao = 0`).
 Aucune clé n'est nécessaire : la liste complète des METAR est publique (seul le METAR d'un aéroport
 isolé, que le plugin n'utilise pas, demande une clé). Si tu en as une, tu peux la mettre dans
 `[ivao] cle_api` ; si IVAO la refuse, le plugin réessaie sans.
+
+### IVAO + SimBrief (recommandé)
+
+Les METAR ne décrivent que la météo au sol : sans OFP, les vents en altitude sont estimés à partir
+du vent au sol. Pour avoir les vrais vents et températures en altitude tout en gardant les METAR
+IVAO, renseigne ton identifiant SimBrief en restant en mode IVAO :
+
+```ini
+[general]
+source = ivao
+
+[simbrief]
+utilisateur = ton_nom_ou_pilot_id
+```
+
+Le plugin prend alors les **vents et températures en altitude de ton dernier OFP** quand tu voles
+près de sa route ; nuages, pression, vent au sol et visibilité restent ceux des METAR IVAO. Le statut
+du menu l'indique : `IVAO 5400 METAR (maj 15:57) + vents OFP LFPG-LFMN`. Si l'OFP est celui d'un
+autre vol, il affiche `OFP LFPG-LFMN loin d'ici` : génère un OFP pour ce vol puis fais *Recharger la
+météo maintenant*. Désactivable avec `vents_altitude_en_mode_ivao = 0`.
 
 ## Comment ça marche
 

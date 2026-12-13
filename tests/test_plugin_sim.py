@@ -543,6 +543,76 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class IvaoAvecVentsSimbriefTest(unittest.TestCase):
+    """METAR IVAO + vents et temperatures en altitude de l'OFP SimBrief."""
+
+    INI = u"[general]\nsource = ivao\n[simbrief]\nutilisateur = 123456\n"
+
+    def setUp(self):
+        self._orig = (ivao_mod.fetch_feed, plugin_mod._load_simbrief)
+        ivao_mod.fetch_feed = lambda url, api_key="", timeout=30.0: IVAO_FEED.encode("utf-8")
+        plugin_mod._load_simbrief = lambda user: ofp_data()
+
+    def tearDown(self):
+        ivao_mod.fetch_feed, plugin_mod._load_simbrief = self._orig
+
+    def start(self, lat, lon, elev_m):
+        fake = FakeXP(airports=AIRPORTS)
+        fake.set_aircraft(lat, lon, elev_m + 2, 2.0, True)
+        h = Harness(self.INI, fake)
+        h.wait_ready()
+        deadline = time.time() + 5
+        while ("OFP" not in h.app.status and "SimBrief" not in h.app.status) and time.time() < deadline:
+            time.sleep(0.01)
+            h.tick(0.01)
+        return h, fake
+
+    def test_vents_ofp_en_croisiere(self):
+        h, fake = self.start(*LFPG)
+        try:
+            self.assertIn("IVAO", h.app.status)
+            self.assertIn("+ vents OFP LFPG-LFMN", h.app.status)
+            self.assertIsNotNone(h.app.engine.extra_profile)
+            # Croisiere FL370 sur la route : vent de l'OFP a ce niveau
+            prof = ofp_data().profile
+            fx = prof.fixes[5]
+            alt = 37000 * FT_TO_M
+            fake.set_aircraft(fx.lat, fx.lon, alt, alt - 200.0, False)
+            for _ in range(int(600 / DT)):
+                h.tick()
+            alts = fake.layer("wind_altitude_msl_m")
+            self.assertAlmostEqual(alts[2], prof.cruise_m, delta=1.0)
+            got = SimbriefFlightTest.wind_at(fake, alt)
+            smp = prof.sample(fx.lat, fx.lon, alt)
+            self.assertLess(math.hypot(got[0] - smp.u, got[1] - smp.v), 1.0)
+            # Les nuages et la pression restent ceux des METAR IVAO
+            self.assertEqual(h.app.engine.data.source, "ivao")
+        finally:
+            h.close()
+
+    def test_ofp_d_un_autre_vol(self):
+        h, fake = self.start(AIRPORTS[4][1], AIRPORTS[4][2], AIRPORTS[4][3] * FT_TO_M)  # KDEN
+        try:
+            self.assertIn("OFP LFPG-LFMN loin d'ici", h.app.status)
+            with io.open(os.path.join(h.dir, "XPWeather.log"), encoding="utf-8") as f:
+                self.assertIn("genere un OFP pour ce vol", f.read())
+        finally:
+            h.close()
+
+    def test_simbrief_indisponible(self):
+        def fail(user):
+            raise RuntimeError("identifiant inconnu")
+        plugin_mod._load_simbrief = fail
+        h, fake = self.start(*LFPG)
+        try:
+            self.assertIn("IVAO", h.app.status)
+            self.assertIn("vents SimBrief indisponibles", h.app.status)
+            self.assertFalse(h.app.status_error)  # les METAR IVAO fonctionnent
+            self.assertIsNone(h.app.engine.extra_profile)
+        finally:
+            h.close()
+
+
 class WriteThresholdTest(unittest.TestCase):
     def setUp(self):
         self.xp = FakeXP()
