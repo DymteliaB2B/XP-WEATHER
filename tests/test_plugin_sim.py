@@ -13,6 +13,12 @@ from tests import FIXTURES
 from tests.fake_xp import FakeXP
 from xpweather import plugin as plugin_mod
 from xpweather.engine import interp_layers
+from xpweather.xpbridge import WRITE_EPS, WRITE_SETTLE_S, XPBridge
+from xpweather.engine import Output
+
+# Plus grande variation entre deux ecritures : le seuil d'ecriture (+ la vitesse max)
+STEP_QNH_HPA = WRITE_EPS["qnh"] * 33.8639
+STEP_WIND_KT = WRITE_EPS["wind_uv"] * math.sqrt(2.0)
 from xpweather.geo import FT_TO_M, distance_km, wind_to_uv
 from xpweather.sources import ivao as ivao_mod
 from xpweather.sources import simbrief
@@ -173,10 +179,10 @@ class SimbriefFlightTest(unittest.TestCase):
 
             # Aucune variation brutale (limites par pas de 0,5 s)
             cfg = h.app.cfg
-            self.assertLessEqual(jumps["qnh"], cfg.qnh_rate_hpa_s * DT + 0.003)
-            self.assertLessEqual(jumps["temp"], cfg.temp_rate_c_s * DT + 1e-3)
-            self.assertLessEqual(jumps["wind"], cfg.wind_rate_kt_s * DT + 0.02)
-            self.assertLessEqual(jumps["vis_ratio"], math.exp(0.02 * DT) + 1e-3)
+            self.assertLessEqual(jumps["qnh"], cfg.qnh_rate_hpa_s * DT + STEP_QNH_HPA + 0.003)
+            self.assertLessEqual(jumps["temp"], cfg.temp_rate_c_s * DT + WRITE_EPS["temp"] + 1e-3)
+            self.assertLessEqual(jumps["wind"], cfg.wind_rate_kt_s * DT + STEP_WIND_KT + 0.02)
+            self.assertLessEqual(jumps["vis_ratio"], math.exp(0.02 * DT + WRITE_EPS["vis"]) + 1e-3)
 
             # Peu de redessins de nuages, et jamais en finale
             self.assertGreaterEqual(n_clouds, 1)
@@ -249,8 +255,8 @@ class SimbriefFlightTest(unittest.TestCase):
                     h.tick()
                     cur, qnh = self.wind_at(fake, alt), h.snapshot()["qnh"]
                     self.assertLessEqual(math.hypot(cur[0] - prev[0], cur[1] - prev[1]),
-                                         cfg.wind_rate_kt_s * DT + 0.02)
-                    self.assertLessEqual(abs(qnh - prev_qnh), cfg.qnh_rate_hpa_s * DT + 0.003)
+                                         cfg.wind_rate_kt_s * DT + STEP_WIND_KT + 0.02)
+                    self.assertLessEqual(abs(qnh - prev_qnh), cfg.qnh_rate_hpa_s * DT + STEP_QNH_HPA + 0.003)
                     prev, prev_qnh = cur, qnh
                 return prev
 
@@ -274,6 +280,29 @@ class SimbriefFlightTest(unittest.TestCase):
             self.assertLess(math.hypot(after[0] - before[0], after[1] - before[1]), 0.1)
             self.assertAlmostEqual(h.snapshot()["qnh"], 30.10 * 33.8639, delta=0.01)
             fly(60.0, after, h.snapshot()["qnh"])
+        finally:
+            h.close()
+
+    def test_meteo_stable_aucune_ecriture(self):
+        """Au sol, meteo stable : plus aucune ecriture (X-Plane peut alors dessiner ses nuages)."""
+        fake = FakeXP()
+        fake.set_aircraft(LFPG[0], LFPG[1], LFPG[2] + 2, 2.0, True)
+        h = Harness(SIMBRIEF_INI, fake)
+        try:
+            h.wait_ready()
+            for _ in range(int(60 / DT)):
+                h.tick()
+            n = len(fake.write_log)
+            for _ in range(int(300 / DT)):
+                h.tick()
+            self.assertEqual(fake.write_log[n:], [])
+            # Quelqu'un change le QNH dans X-Plane : corrige en moins de 30 s
+            fake.refs["sim/weather/barometer_sealevel_inhg"]["value"] = 29.00
+            for _ in range(int(30 / DT)):
+                h.tick()
+            self.assertAlmostEqual(h.snapshot()["qnh"], 1008.0, delta=0.05)
+            with io.open(os.path.join(h.dir, "XPWeather.log"), encoding="utf-8") as f:
+                self.assertIn("Meteo modifiee hors du plugin (qnh)", f.read())
         finally:
             h.close()
 
@@ -428,3 +457,41 @@ class IvaoTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WriteThresholdTest(unittest.TestCase):
+    def setUp(self):
+        self.xp = FakeXP()
+        self.b = XPBridge(self.xp)
+        self.assertEqual(self.b.init_datarefs(), [])
+        self.cfg = plugin_mod.Config(None)
+        self.out = Output()
+        self.out.wind_alt_m = [500.0, 3000.0, 4000.0]
+        self.out.wind_dir = [270.0, 280.0, 290.0]
+        self.out.wind_kt = [10.0, 30.0, 40.0]
+
+    def writes(self):
+        return len(self.xp.write_log)
+
+    def test_seuils(self):
+        b, out, cfg = self.b, self.out, self.cfg
+        b.write(out, cfg, 0.0)
+        n = self.writes()
+        self.assertGreater(n, 0)
+        b.write(out, cfg, 1.0)  # rien n'a change
+        self.assertEqual(self.writes(), n)
+        out.qnh_hpa += 0.05  # sous le seuil : attend
+        b.write(out, cfg, 2.0)
+        self.assertEqual(self.writes(), n)
+        b.write(out, cfg, 2.0 + WRITE_SETTLE_S)  # stable depuis 15 s : valeur exacte ecrite
+        self.assertEqual(self.writes(), n + 1)
+        self.assertAlmostEqual(self.xp.value("sim/weather/barometer_sealevel_inhg") * 33.8639, out.qnh_hpa, places=3)
+        out.wind_kt[1] += 1.0  # au-dessus du seuil : ecrit tout de suite, couches ensemble
+        b.write(out, cfg, 20.0)
+        self.assertEqual(self.writes(), n + 1 + 18)
+        self.assertEqual(b.external_changes(), [])
+        self.xp.refs["sim/weather/wind_speed_kt[2]"]["value"] = 70.0
+        self.assertEqual(b.external_changes(), ["vent"])
+        b.forget_written()
+        b.write(out, cfg, 21.0)
+        self.assertEqual(self.xp.layer("wind_speed_kt")[2], 40.0)

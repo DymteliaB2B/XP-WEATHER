@@ -116,7 +116,10 @@ isolé, que le plugin n'utilise pas, demande une clé). Si tu en as une, tu peux
   | Visibilité 10 km → 1500 m | ~4 min |
   | QNH 1008 → 1022 | ~13 min (au plus 1 hPa par minute) |
 
-  Tout est deux fois plus lent avec `douceur = 2`.
+  Tout est deux fois plus lent avec `douceur = 2`. Le plugin n'envoie une valeur à X-Plane que
+  lorsqu'elle a assez changé pour compter (0,17 hPa, 0,5 kt de vent, 5 % de visibilité...) : au sol
+  avec une météo stable, il n'écrit plus rien, ce qui laisse X-Plane dessiner ses nuages
+  tranquillement.
 - **Prise de main en vol** : si le plugin est activé en vol, ou si la météo SimBrief/IVAO arrive
   après le décollage, il part de la météo que X-Plane applique à ce moment-là (même vent à l'altitude
   de l'avion, même pression) et rejoint la nouvelle météo progressivement. Au sol, la météo est

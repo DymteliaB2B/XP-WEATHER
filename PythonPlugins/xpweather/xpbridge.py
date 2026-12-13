@@ -13,6 +13,25 @@ from .engine import AircraftState
 T_INT, T_FLOAT, T_DOUBLE, T_FLOATARR, T_INTARR = 1, 2, 4, 8, 16
 REGEN_COMMAND = "sim/operation/regen_weather"
 
+# Ecriture des datarefs meteo : on ne reecrit une valeur que si elle a change
+# d'au moins WRITE_EPS (X-Plane 11 peut reconstruire sa meteo, nuages compris,
+# a chaque ecriture). Un petit ecart restant est ecrit apres WRITE_SETTLE_S,
+# pour que la valeur finale soit exacte.
+WRITE_EPS = {
+    "qnh": 0.005,       # inHg (~0.17 hPa, ~5 ft a l'altimetre)
+    "temp": 0.1,        # degC (temperature et point de rosee)
+    "vis": 0.05,        # ecart relatif (5 %)
+    "rain": 0.01,
+    "thunder": 0.01,
+    "turbpct": 0.005,
+    "wind_alt": 150.0,  # m : les couches qui encadrent l'avion sont a +-450 m
+    "wind_uv": 0.35,    # kt par composante (~0.5 kt de vent)
+    "shear_dir": 2.0,   # deg
+    "shear_spd": 0.3,   # kt
+    "turb": 0.1,        # 0..10
+}
+WRITE_SETTLE_S = 15.0
+
 
 class DataRef(object):
     def __init__(self, xp, name):
@@ -194,6 +213,8 @@ class XPBridge(object):
         self._last_friction = None
         self._menus = []
         self._regen_cmd = None  # None = pas encore cherchee, False = introuvable
+        self._written = {}  # groupe -> ([(cle, valeur)], instant d'ecriture)
+        self.writes = 0  # nombre d'ecritures de groupes (diagnostic)
 
     # ------------------------------------------------------------------
     # Datarefs
@@ -240,24 +261,102 @@ class XPBridge(object):
     def set_use_real(self, value):
         self.w["use_real"].set(1 if value else 0)
 
-    def write(self, out, cfg):
+    @staticmethod
+    def _layer_values(alts, dirs, spds, sdirs, sspds, turbs):
+        vals = []
+        for i in range(3):
+            u, v = geo.wind_to_uv(dirs[i], spds[i])
+            vals += [("wind_alt", float(alts[i])), ("wind_uv", u), ("wind_uv", v),
+                     ("shear_dir", float(sdirs[i])), ("shear_spd", float(sspds[i])), ("turb", float(turbs[i]))]
+        return vals
+
+    @staticmethod
+    def _worst(old_vals, new_vals):
+        """Plus grand ecart, en multiples du seuil WRITE_EPS de chaque valeur."""
+        worst = 0.0
+        for (key, old), (_, new) in zip(old_vals, new_vals):
+            if key == "vis":
+                d = abs(math.log(max(new, 1.0) / max(old, 1.0)))
+            elif key == "shear_dir":
+                d = abs((new - old + 180.0) % 360.0 - 180.0)
+            else:
+                d = abs(new - old)
+            worst = max(worst, d / WRITE_EPS[key])
+        return worst
+
+    def _due(self, group, vals, now):
+        prev = self._written.get(group)
+        if prev is None or len(prev[0]) != len(vals):
+            return True
+        worst = self._worst(prev[0], vals)
+        if worst >= 1.0:
+            return True
+        return worst > 0.01 and now - prev[1] >= WRITE_SETTLE_S
+
+    def write(self, out, cfg, now=0.0):
+        """Ecrit la meteo dans X-Plane, seulement ce qui a change."""
         w, l = self.w, self.layers
-        w["qnh"].set(out.qnh_inhg)
-        w["temp"].set(out.temp_sl_c)
-        w["dew"].set(min(out.dew_sl_c, out.temp_sl_c))
-        w["vis"].set(out.visibility_m)
-        w["rain"].set(out.rain)
-        w["thunder"].set(out.thunder)
-        w["turbpct"].set(out.turbulence_pct)
-        l["wind_alt"].set(out.wind_alt_m)
-        l["wind_dir"].set(out.wind_dir)
-        l["wind_spd"].set(out.wind_kt)
-        l["shear_dir"].set(out.shear_dir)
-        l["shear_spd"].set(out.shear_kt)
-        l["turb"].set(out.turbulence)
+        dew = min(out.dew_sl_c, out.temp_sl_c)
+        groups = (
+            ("qnh", [("qnh", out.qnh_inhg)], lambda: w["qnh"].set(out.qnh_inhg)),
+            ("temp", [("temp", out.temp_sl_c), ("temp", dew)],
+             lambda: (w["temp"].set(out.temp_sl_c), w["dew"].set(dew))),
+            ("vis", [("vis", out.visibility_m)], lambda: w["vis"].set(out.visibility_m)),
+            ("rain", [("rain", out.rain)], lambda: w["rain"].set(out.rain)),
+            ("thunder", [("thunder", out.thunder)], lambda: w["thunder"].set(out.thunder)),
+            ("turbpct", [("turbpct", out.turbulence_pct)], lambda: w["turbpct"].set(out.turbulence_pct)),
+        )
+        for group, vals, setter in groups:
+            if self._due(group, vals, now):
+                setter()
+                self._written[group] = (vals, now)
+                self.writes += 1
+        # Couches de vent : ecrites ensemble (altitudes et valeurs vont de pair)
+        vals = self._layer_values(out.wind_alt_m, out.wind_dir, out.wind_kt,
+                                  out.shear_dir, out.shear_kt, out.turbulence)
+        if self._due("layers", vals, now):
+            l["wind_alt"].set(out.wind_alt_m)
+            l["wind_dir"].set(out.wind_dir)
+            l["wind_spd"].set(out.wind_kt)
+            l["shear_dir"].set(out.shear_dir)
+            l["shear_spd"].set(out.shear_kt)
+            l["turb"].set(out.turbulence)
+            self._written["layers"] = (vals, now)
+            self.writes += 1
         if out.runway_friction is not None and out.runway_friction != self._last_friction:
             w["friction"].set(out.runway_friction)
             self._last_friction = out.runway_friction
+
+    def external_changes(self):
+        """Groupes dont la valeur dans X-Plane ne correspond plus a notre derniere ecriture."""
+        w, l = self.w, self.layers
+        changed = []
+
+        def num(ref):
+            try:
+                return float(ref.get(None))
+            except (TypeError, ValueError):
+                return None
+
+        for group, keys in (("qnh", ["qnh"]), ("temp", ["temp", "dew"]), ("vis", ["vis"]),
+                            ("rain", ["rain"]), ("thunder", ["thunder"]), ("turbpct", ["turbpct"])):
+            prev = self._written.get(group)
+            if prev is None:
+                continue
+            cur = [num(w[k]) for k in keys]
+            if any(c is None for c in cur):
+                continue
+            new = [(key, c) for (key, _), c in zip(prev[0], cur)]
+            if self._worst(prev[0], new) > 2.0:
+                changed.append(group)
+        prev = self._written.get("layers")
+        if prev is not None:
+            arrs = [l[k].get() for k in ("wind_alt", "wind_dir", "wind_spd", "shear_dir", "shear_spd", "turb")]
+            if all(a is not None and len(a) == 3 for a in arrs):
+                cur = self._layer_values(*[[float(x) for x in a] for a in arrs])
+                if self._worst(prev[0], cur) > 2.0:
+                    changed.append("vent")
+        return changed
 
     def write_clouds(self, layers, cfg):
         arr = xp_arrays(layers, cfg)
@@ -364,7 +463,9 @@ class XPBridge(object):
             return False
 
     def forget_written(self):
+        """La prochaine ecriture sera complete (nouveau vol, reprise de controle...)."""
         self._last_friction = None
+        self._written = {}
 
     # ------------------------------------------------------------------
     # Menus

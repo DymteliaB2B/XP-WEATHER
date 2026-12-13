@@ -77,6 +77,9 @@ class XPWeatherPlugin(object):
         self._menu_cache = {}
         self._verify_at = 0.0
         self._state_log_at = 0.0
+        self._state_writes = 0
+        self._verify_wx_at = 0.0
+        self._external_logged = -1e9
         self._observed_clouds = None
         self._last_rewrite = 0.0
         self._errors = 0
@@ -414,6 +417,7 @@ class XPWeatherPlugin(object):
             self.log("Meteo reelle X-Plane au depart : %s" % ("activee" if cur else "desactivee"))
         if cur:
             self.bridge.set_use_real(0)
+            self.bridge.forget_written()
             if self._owning:
                 self.log("La meteo reelle X-Plane a ete reactivee : le plugin reprend la main")
                 self.engine.request_takeover()
@@ -478,7 +482,7 @@ class XPWeatherPlugin(object):
             self._take_weather()
             out = self.engine.update(st, dt, now, current=current)
             if out is not None:
-                self.bridge.write(out, self.cfg)
+                self.bridge.write(out, self.cfg, now)
                 if out.clouds is not None:
                     arr = self.bridge.write_clouds(out.clouds, self.cfg)
                     regen = self._regen()
@@ -491,6 +495,7 @@ class XPWeatherPlugin(object):
                     self._verify_at = now + 3.0
                 else:
                     self._verify_clouds(now)
+                self._verify_weather(now)
                 self._log_state(st, out, now)
 
         self._refresh_menu_periodic(now)
@@ -528,14 +533,16 @@ class XPWeatherPlugin(object):
                 return ("%.0f km" % (m / 1000.0)) if m >= 5000 else ("%.0f m" % m)
 
             info = out.info
+            writes = self.bridge.writes - self._state_writes
+            self._state_writes = self.bridge.writes
             sky = info.get("clouds_waiting") or ""
             self.log("Etat : %5.0f ft (%s, %.0f ft sol) | %s a %.0f km | QNH %.1f -> %.1f | vent avion %s -> %s"
-                     " | visi %s -> %s | pluie %.2f -> %.2f | turb %.1f -> %.1f%s" % (
+                     " | visi %s -> %s | pluie %.2f -> %.2f | turb %.1f -> %.1f | ecritures %d%s" % (
                          st.alt_m / geo.FT_TO_M, "sol" if st.on_ground else "vol", st.agl_m / geo.FT_TO_M,
                          info.get("nearest", "?"), info.get("nearest_km", 0.0),
                          out.qnh_hpa, tg.get("qnh", out.qnh_hpa), wind(u, v), wind(tu, tv),
                          vis(out.visibility_m), vis(tg.get("vis", out.visibility_m)),
-                         out.rain, tg.get("rain", out.rain), turb, tturb,
+                         out.rain, tg.get("rain", out.rain), turb, tturb, writes,
                          (" | nuages en attente : %s" % sky) if sky else ""))
         except Exception as e:
             self.log("Etat : indisponible (%s)" % e)
@@ -544,6 +551,19 @@ class XPWeatherPlugin(object):
         if now - self._last_menu_update >= 2.0:
             self._last_menu_update = now
             self._refresh_menu()
+
+    def _verify_weather(self, now):
+        """Si X-Plane (ou l'utilisateur) a change une valeur, on la reecrit."""
+        if now < self._verify_wx_at:
+            return
+        self._verify_wx_at = now + 20.0
+        changed = self.bridge.external_changes()
+        if not changed:
+            return
+        if now - self._external_logged >= 300.0:
+            self._external_logged = now
+            self.log("Meteo modifiee hors du plugin (%s) : reecriture" % ", ".join(changed))
+        self.bridge.forget_written()
 
     def _regen(self):
         """Redessin des nuages par X-Plane apres une ecriture. Retourne un texte pour le journal."""
