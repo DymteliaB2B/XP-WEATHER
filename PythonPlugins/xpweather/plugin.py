@@ -24,6 +24,10 @@ M_ACTIVE, M_SIMBRIEF, M_IVAO, M_RELOAD, M_CONFIG, M_STATUS, M_DETAIL, M_CLOUDS =
 
 # Sous-menu "Diagnostic nuages" : chaque element reecrit a l'identique une
 # categorie de valeurs meteo, pour trouver celles qui font clignoter les nuages.
+# Noms des groupes d'ecriture dans la ligne "Etat" du journal
+GROUP_NAMES = {"qnh": "qnh", "temp": "temp", "vis": "visi", "rain": "pluie",
+               "thunder": "orages", "turbpct": "turb", "layers": "vent"}
+
 DIAG_ITEMS = [
     (101, "Réécrire : pression (QNH)", "qnh"),
     (102, "Réécrire : température / rosée", "temp"),
@@ -96,6 +100,7 @@ class XPWeatherPlugin(object):
         self._verify_at = 0.0
         self._state_log_at = 0.0
         self._state_writes = 0
+        self._state_group_writes = {}
         self._verify_wx_at = 0.0
         self._external_logged = -1e9
         self._external_lines = 0
@@ -509,7 +514,9 @@ class XPWeatherPlugin(object):
             self._take_weather()
             out = self.engine.update(st, dt, now, current=current)
             if out is not None:
-                self.bridge.write(out, self.cfg, now)
+                # En vol, visibilite/pluie/orages attendent le prochain changement de nuages
+                hold = (not st.on_ground) and out.clouds is None and self.cfg.hold_visual_in_flight
+                self.bridge.write(out, self.cfg, now, hold_visual=hold)
                 if out.clouds is not None:
                     arr = self.bridge.write_clouds(out.clouds, self.cfg)
                     regen = self._regen()
@@ -562,14 +569,20 @@ class XPWeatherPlugin(object):
             info = out.info
             writes = self.bridge.writes - self._state_writes
             self._state_writes = self.bridge.writes
+            counts = dict(self.bridge.group_writes)
+            detail = ", ".join("%s %d" % (GROUP_NAMES.get(g, g), n - self._state_group_writes.get(g, 0))
+                               for g, n in sorted(counts.items())
+                               if n > self._state_group_writes.get(g, 0))
+            self._state_group_writes = counts
             sky = info.get("clouds_waiting") or ""
             self.log("Etat : %5.0f ft (%s, %.0f ft sol) | %s a %.0f km | QNH %.1f -> %.1f | vent avion %s -> %s"
-                     " | visi %s -> %s | pluie %.2f -> %.2f | turb %.1f -> %.1f | ecritures %d%s" % (
+                     " | visi %s -> %s | pluie %.2f -> %.2f | turb %.1f -> %.1f | ecritures %d%s%s" % (
                          st.alt_m / geo.FT_TO_M, "sol" if st.on_ground else "vol", st.agl_m / geo.FT_TO_M,
                          info.get("nearest", "?"), info.get("nearest_km", 0.0),
                          out.qnh_hpa, tg.get("qnh", out.qnh_hpa), wind(u, v), wind(tu, tv),
                          vis(out.visibility_m), vis(tg.get("vis", out.visibility_m)),
                          out.rain, tg.get("rain", out.rain), turb, tturb, writes,
+                         (" (%s)" % detail) if detail else "",
                          (" | nuages en attente : %s" % sky) if sky else ""))
         except Exception as e:
             self.log("Etat : indisponible (%s)" % e)

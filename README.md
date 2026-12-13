@@ -117,9 +117,9 @@ isolé, que le plugin n'utilise pas, demande une clé). Si tu en as une, tu peux
   | QNH 1008 → 1022 | ~13 min (au plus 1 hPa par minute) |
 
   Tout est deux fois plus lent avec `douceur = 2`. Le plugin n'envoie une valeur à X-Plane que
-  lorsqu'elle a assez changé pour compter (0,17 hPa, 0,5 kt de vent, 5 % de visibilité...) : au sol
-  avec une météo stable, il n'écrit plus rien, ce qui laisse X-Plane dessiner ses nuages
-  tranquillement.
+  lorsqu'elle a assez changé pour compter (0,17 hPa, 0,5 kt de vent, 5 % de visibilité...), et le
+  petit reste une fois la valeur stabilisée : avec une météo stable, il n'écrit plus rien, ce qui
+  laisse X-Plane dessiner ses nuages tranquillement.
 - **Prise de main en vol** : si le plugin est activé en vol, ou si la météo SimBrief/IVAO arrive
   après le décollage, il part de la météo que X-Plane applique à ce moment-là (même vent à l'altitude
   de l'avion, même pression) et rejoint la nouvelle météo progressivement. Au sol, la météo est
@@ -135,6 +135,9 @@ isolé, que le plugin n'utilise pas, demande une clé). Si tu en as une, tu peux
 - **Nuages** : X-Plane 11 reconstruit ses nuages chaque fois qu'un plugin lui écrit certaines valeurs
   météo, même identiques ; les réécrire en permanence les fait clignoter. Le plugin n'écrit donc que
   ce qui change vraiment, et si X-Plane ajuste lui-même une valeur, il ne la réécrit pas en boucle.
+  En vol, la visibilité, la pluie et les orages (purement visuels) ne changent qu'en même temps que
+  les nuages, ou par grands pas (visibilité doublée, pluie ±0,3), ou une fois stabilisés depuis une
+  minute (`[nuages_xp11] visuel_avec_nuages = 0` pour une transition continue).
   Il prend les nuages d'**une seule station de référence** (la plus proche), et ne les change que si
   la différence est significative, au plus toutes les 10 minutes, et jamais sous 1000 ft sol en vol.
   Pas de pluie au-dessus des nuages, et la brume se dissipe en montant.
@@ -147,7 +150,8 @@ isolé, que le plugin n'utilise pas, demande une clé). Si tu en as une, tu peux
 - **Journal du plugin** : `PythonPlugins/XPWeather.log`, réécrit à chaque lancement de X-Plane.
   On y trouve les METAR utilisés, les nuages appliqués (avec le METAR d'origine), les erreurs, et
   une ligne « Etat » par minute qui montre chaque valeur appliquée et la valeur visée
-  (`QNH 1002.0 -> 1017.0`, `vent avion 182/20 -> 271/51`...). Erreurs Python :
+  (`QNH 1002.0 -> 1017.0`, `vent avion 182/20 -> 271/51`...), et ce qui a été écrit dans X-Plane
+  pendant la minute (`ecritures 5 (qnh 1, vent 4)`). Erreurs Python :
   `X-Plane 11/XPPython3Log.txt`.
 - **« Identifiant SimBrief manquant »** : renseigne `[simbrief] utilisateur` puis *Recharger la
   configuration*.

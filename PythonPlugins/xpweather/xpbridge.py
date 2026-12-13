@@ -15,8 +15,9 @@ REGEN_COMMAND = "sim/operation/regen_weather"
 
 # Ecriture des datarefs meteo : on ne reecrit une valeur que si elle a change
 # d'au moins WRITE_EPS (X-Plane 11 peut reconstruire sa meteo, nuages compris,
-# a chaque ecriture). Un petit ecart restant est ecrit apres WRITE_SETTLE_S,
-# pour que la valeur finale soit exacte.
+# a chaque ecriture). Un petit ecart restant (au moins SETTLE_MIN seuil) n'est
+# ecrit qu'une fois la valeur immobile depuis WRITE_SETTLE_S, pour que la valeur
+# finale soit exacte sans reecrire en permanence une valeur qui derive.
 WRITE_EPS = {
     "qnh": 0.005,       # inHg (~0.17 hPa, ~5 ft a l'altimetre)
     "temp": 0.1,        # degC (temperature et point de rosee)
@@ -31,6 +32,18 @@ WRITE_EPS = {
     "turb": 0.1,        # 0..10
 }
 WRITE_SETTLE_S = 15.0
+SETTLE_MIN = 0.2    # en multiples de WRITE_EPS
+STABLE_MOVE = 0.02  # une valeur qui bouge de moins que ca (x WRITE_EPS) est immobile
+# En vol, visibilite, pluie et orages (purement visuels) ne changent qu'avec les
+# nuages, ou si l'ecart devient grand (HOLD_BIG x WRITE_EPS : visibilite x2,
+# pluie et orages 0.3), ou une fois la valeur immobile depuis HOLD_SETTLE_S avec
+# un ecart d'au moins HOLD_SETTLE_MIN x WRITE_EPS.
+HOLD_BIG = {"vis": math.log(2.0) / WRITE_EPS["vis"],
+            "rain": 0.3 / WRITE_EPS["rain"],
+            "thunder": 0.3 / WRITE_EPS["thunder"]}
+VISUAL_GROUPS = tuple(HOLD_BIG)
+HOLD_SETTLE_S = 60.0
+HOLD_SETTLE_MIN = 2.0
 # X-Plane ne renvoie pas toujours tout de suite la valeur qu'on vient d'ecrire :
 # on attend un peu avant de comparer.
 VERIFY_DELAY_S = 5.0
@@ -218,7 +231,9 @@ class XPBridge(object):
         self._regen_cmd = None  # None = pas encore cherchee, False = introuvable
         self._written = {}  # groupe -> ([(cle, valeur)], instant d'ecriture, texte pour le journal)
         self._observed = {}  # groupe -> [(cle, valeur)] attendu dans X-Plane (detection des changements)
+        self._moving = {}  # groupe -> (valeurs, instant) : depuis quand la valeur est immobile
         self.writes = 0  # nombre d'ecritures de groupes (diagnostic)
+        self.group_writes = {}  # groupe -> nombre d'ecritures (diagnostic)
 
     # ------------------------------------------------------------------
     # Datarefs
@@ -288,17 +303,26 @@ class XPBridge(object):
             worst = max(worst, d / WRITE_EPS[key])
         return worst
 
-    def _due(self, group, vals, now):
+    def _due(self, group, vals, now, hold=False):
         prev = self._written.get(group)
         if prev is None or len(prev[0]) != len(vals):
             return True
         worst = self._worst(prev[0], vals)
-        if worst >= 1.0:
+        if worst >= (HOLD_BIG[group] - 1e-6 if hold else 1.0):
             return True
-        return worst > 0.01 and now - prev[1] >= WRITE_SETTLE_S
+        mark = self._moving.get(group)
+        if mark is None or len(mark[0]) != len(vals) or self._worst(mark[0], vals) > STABLE_MOVE:
+            self._moving[group] = (vals, now)  # la valeur bouge encore
+            return False
+        if hold:
+            return worst >= HOLD_SETTLE_MIN and now - mark[1] >= HOLD_SETTLE_S
+        return worst >= SETTLE_MIN and now - mark[1] >= WRITE_SETTLE_S
 
-    def write(self, out, cfg, now=0.0):
-        """Ecrit la meteo dans X-Plane, seulement ce qui a change."""
+    def write(self, out, cfg, now=0.0, hold_visual=False):
+        """Ecrit la meteo dans X-Plane, seulement ce qui a change.
+
+        `hold_visual` : en vol, visibilite, pluie et orages attendent les nuages
+        (voir VISUAL_GROUPS)."""
         w, l = self.w, self.layers
         dew = min(out.dew_sl_c, out.temp_sl_c)
         groups = (
@@ -311,7 +335,7 @@ class XPBridge(object):
             ("turbpct", [("turbpct", out.turbulence_pct)], lambda: w["turbpct"].set(out.turbulence_pct)),
         )
         for group, vals, setter in groups:
-            if self._due(group, vals, now):
+            if self._due(group, vals, now, hold_visual and group in VISUAL_GROUPS):
                 setter()
                 keys = dict(self.SCALAR_GROUPS)[group]
                 self._remember(group, vals, now, " ".join("%s=%.4f" % (k, v) for k, (_, v) in zip(keys, vals)))
@@ -335,7 +359,9 @@ class XPBridge(object):
     def _remember(self, group, vals, now, text):
         self._written[group] = (vals, now, text)
         self._observed[group] = vals
+        self._moving[group] = (vals, now)
         self.writes += 1
+        self.group_writes[group] = self.group_writes.get(group, 0) + 1
 
     SCALAR_GROUPS = (("qnh", ["qnh"]), ("temp", ["temp", "dew"]), ("vis", ["vis"]),
                      ("rain", ["rain"]), ("thunder", ["thunder"]), ("turbpct", ["turbpct"]))
@@ -395,6 +421,7 @@ class XPBridge(object):
         """Ce groupe sera reecrit au prochain passage."""
         self._written.pop(group, None)
         self._observed.pop(group, None)
+        self._moving.pop(group, None)
 
     def write_clouds(self, layers, cfg):
         arr = xp_arrays(layers, cfg)
@@ -530,6 +557,7 @@ class XPBridge(object):
         self._last_friction = None
         self._written = {}
         self._observed = {}
+        self._moving = {}
 
     # ------------------------------------------------------------------
     # Menus

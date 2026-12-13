@@ -92,6 +92,10 @@ ecrire_couverture = 1
 ; "Regenerate weather". Inutile en général (X-Plane redessine déjà les nuages
 ; quand le plugin les écrit) et elle peut remettre la météo à d'autres valeurs.
 regenerer = 0
+; 1 = en vol, visibilité, pluie et orages ne changent qu'en même temps que les
+; nuages (ou si l'écart devient grand) : chaque changement de ces valeurs peut
+; faire redessiner les nuages par X-Plane 11. 0 = transition continue.
+visuel_avec_nuages = 1
 """
 
 
@@ -301,3 +305,7 @@ class Config(object):
     @property
     def regen_weather(self):
         return self.get_bool("nuages_xp11", "regenerer", False)
+
+    @property
+    def hold_visual_in_flight(self):
+        return self.get_bool("nuages_xp11", "visuel_avec_nuages", True)

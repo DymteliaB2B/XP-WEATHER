@@ -111,7 +111,7 @@ class SimbriefFlightTest(unittest.TestCase):
 
         phases = [("sol_depart", 300.0), ("vol", flight_s), ("sol_arrivee", 300.0)]
         prev = h.snapshot()
-        max_jump = {"qnh": 0.0, "temp": 0.0, "wind": 0.0, "vis_ratio": 1.0}
+        max_jump = {"qnh": 0.0, "temp": 0.0, "wind": 0.0, "vis_ratio": 1.0, "vis_ratio_sol": 1.0}
         for name, dur in phases:
             steps = int(dur / DT)
             for k in range(steps):
@@ -135,7 +135,8 @@ class SimbriefFlightTest(unittest.TestCase):
                 h.xp.set_aircraft(lat, lon, alt, agl, gnd)
                 n_before = self.cloud_writes(h)
                 h.tick()
-                if self.cloud_writes(h) != n_before:
+                cloud_tick = self.cloud_writes(h) != n_before
+                if cloud_tick:
                     events.append((name, frac, agl, gnd, h.snapshot()["cloud_type"]))
                 cur = h.snapshot()
                 max_jump["qnh"] = max(max_jump["qnh"], abs(cur["qnh"] - prev["qnh"]))
@@ -145,7 +146,10 @@ class SimbriefFlightTest(unittest.TestCase):
                     b = wind_to_uv(cur["wind_dir"][i], cur["wind_spd"][i])
                     max_jump["wind"] = max(max_jump["wind"], math.hypot(a[0] - b[0], a[1] - b[1]))
                 r = cur["vis"] / prev["vis"]
-                max_jump["vis_ratio"] = max(max_jump["vis_ratio"], r, 1.0 / r)
+                if gnd:
+                    max_jump["vis_ratio_sol"] = max(max_jump["vis_ratio_sol"], r, 1.0 / r)
+                elif not cloud_tick:  # avec les nuages, la visibilite rattrape d'un coup
+                    max_jump["vis_ratio"] = max(max_jump["vis_ratio"], r, 1.0 / r)
                 prev = cur
         return events, max_jump, self.cloud_writes(h) - cloud_writes_before
 
@@ -181,7 +185,9 @@ class SimbriefFlightTest(unittest.TestCase):
             self.assertLessEqual(jumps["qnh"], cfg.qnh_rate_hpa_s * DT + STEP_QNH_HPA + 0.003)
             self.assertLessEqual(jumps["temp"], cfg.temp_rate_c_s * DT + WRITE_EPS["temp"] + 1e-3)
             self.assertLessEqual(jumps["wind"], cfg.wind_rate_kt_s * DT + STEP_WIND_KT + 0.02)
-            self.assertLessEqual(jumps["vis_ratio"], math.exp(0.02 * DT + WRITE_EPS["vis"]) + 1e-3)
+            self.assertLessEqual(jumps["vis_ratio_sol"], math.exp(0.02 * DT + WRITE_EPS["vis"]) + 1e-3)
+            # En vol, la visibilite attend les nuages, ou change au plus du simple au double
+            self.assertLessEqual(jumps["vis_ratio"], 2.0 * math.exp(0.02 * DT) + 1e-3)
 
             # Peu de redessins de nuages, et jamais en finale
             self.assertGreaterEqual(n_clouds, 1)
@@ -558,6 +564,49 @@ class WriteThresholdTest(unittest.TestCase):
         b.forget_written()
         b.write(out, cfg, 21.0)
         self.assertEqual(self.xp.layer("wind_speed_kt")[2], 40.0)
+
+
+class HoldVisualTest(WriteThresholdTest):
+    """En vol, visibilite/pluie/orages attendent les nuages ; un ecart qui derive n'est pas reecrit."""
+
+    def count(self, name):
+        return sum(1 for n, _ in self.xp.write_log if n == name)
+
+    def test_visuel_retenu_en_vol(self):
+        b, out, cfg = self.b, self.out, self.cfg
+        out.visibility_m, out.rain = 9000.0, 0.3
+        b.write(out, cfg, 0.0, hold_visual=True)  # premiere ecriture : tout
+        vis_ref = "sim/weather/visibility_reported_m"
+        rain_ref = "sim/weather/rain_percent"
+        n_vis, n_rain = self.count(vis_ref), self.count(rain_ref)
+        # La visibilite monte peu a peu (brume qui se dissipe) : rien tant que < x2
+        t = 0.0
+        while out.visibility_m < 19000.0:
+            t += 0.5
+            out.visibility_m *= 1.01
+            out.rain = max(0.0, out.rain - 0.002)
+            b.write(out, cfg, t, hold_visual=True)
+        self.assertEqual(self.count(vis_ref), n_vis + 1)  # une seule ecriture, au double
+        self.assertEqual(self.count(rain_ref), n_rain)
+        # Valeurs immobiles : la pluie (ecart 0.15) est ecrite au bout d'une minute
+        for k in range(1, 61 * 2):
+            b.write(out, cfg, t + k * 0.5, hold_visual=True)
+        self.assertEqual(self.count(rain_ref), n_rain + 1)
+        # Changement de nuages : tout ce qui reste est ecrit
+        out.visibility_m *= 1.3
+        b.write(out, cfg, t + 100.0, hold_visual=False)
+        self.assertAlmostEqual(self.xp.value(vis_ref), out.visibility_m, delta=1.0)
+
+    def test_derive_lente_non_reecrite(self):
+        b, out, cfg = self.b, self.out, self.cfg
+        b.write(out, cfg, 0.0)
+        n = self.writes()
+        # La pression derive tres lentement (sous le seuil) pendant 10 minutes :
+        # aucune reecriture tant qu'elle bouge
+        for k in range(1, 1201):
+            out.qnh_hpa += 0.0003
+            b.write(out, cfg, k * 0.5)
+        self.assertLessEqual(self.writes() - n, 2)
 
 
 class DiagnosticMenuTest(unittest.TestCase):
