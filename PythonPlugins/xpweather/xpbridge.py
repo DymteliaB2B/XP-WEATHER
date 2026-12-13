@@ -213,7 +213,8 @@ class XPBridge(object):
         self._last_friction = None
         self._menus = []
         self._regen_cmd = None  # None = pas encore cherchee, False = introuvable
-        self._written = {}  # groupe -> ([(cle, valeur)], instant d'ecriture)
+        self._written = {}  # groupe -> ([(cle, valeur)], instant d'ecriture, texte pour le journal)
+        self._observed = {}  # groupe -> [(cle, valeur)] attendu dans X-Plane (detection des changements)
         self.writes = 0  # nombre d'ecritures de groupes (diagnostic)
 
     # ------------------------------------------------------------------
@@ -309,8 +310,7 @@ class XPBridge(object):
         for group, vals, setter in groups:
             if self._due(group, vals, now):
                 setter()
-                self._written[group] = (vals, now)
-                self.writes += 1
+                self._remember(group, vals, now)
         # Couches de vent : ecrites ensemble (altitudes et valeurs vont de pair)
         vals = self._layer_values(out.wind_alt_m, out.wind_dir, out.wind_kt,
                                   out.shear_dir, out.shear_kt, out.turbulence)
@@ -321,42 +321,72 @@ class XPBridge(object):
             l["shear_dir"].set(out.shear_dir)
             l["shear_spd"].set(out.shear_kt)
             l["turb"].set(out.turbulence)
-            self._written["layers"] = (vals, now)
-            self.writes += 1
+            self._remember("layers", vals, now)
         if out.runway_friction is not None and out.runway_friction != self._last_friction:
             w["friction"].set(out.runway_friction)
             self._last_friction = out.runway_friction
 
-    def external_changes(self):
-        """Groupes dont la valeur dans X-Plane ne correspond plus a notre derniere ecriture."""
-        w, l = self.w, self.layers
-        changed = []
+    def _remember(self, group, vals, now):
+        self._written[group] = (vals, now, self._read_raw(group))
+        self._observed[group] = vals
+        self.writes += 1
 
-        def num(ref):
+    SCALAR_GROUPS = (("qnh", ["qnh"]), ("temp", ["temp", "dew"]), ("vis", ["vis"]),
+                     ("rain", ["rain"]), ("thunder", ["thunder"]), ("turbpct", ["turbpct"]))
+    LAYER_KEYS = ("wind_alt", "wind_dir", "wind_spd", "shear_dir", "shear_spd", "turb")
+
+    def _read_raw(self, group):
+        """Valeurs brutes lues dans X-Plane pour un groupe : (texte, valeurs a comparer) ou None."""
+        if group == "layers":
+            arrs = [self.layers[k].get() for k in self.LAYER_KEYS]
+            if not all(a is not None and len(a) == 3 for a in arrs):
+                return None
             try:
-                return float(ref.get(None))
+                arrs = [[float(x) for x in a] for a in arrs]
             except (TypeError, ValueError):
                 return None
+            text = " ".join("%s=%s" % (k, ["%.1f" % x for x in a]) for k, a in zip(self.LAYER_KEYS, arrs))
+            return text, self._layer_values(*arrs)
+        keys = dict(self.SCALAR_GROUPS).get(group)
+        if not keys:
+            return None
+        cur = []
+        for k in keys:
+            try:
+                cur.append(float(self.w[k].get(None)))
+            except (TypeError, ValueError):
+                return None
+        text = " ".join("%s=%.4f" % (k, v) for k, v in zip(keys, cur))
+        return text, [(group, v) for v in cur]
 
-        for group, keys in (("qnh", ["qnh"]), ("temp", ["temp", "dew"]), ("vis", ["vis"]),
-                            ("rain", ["rain"]), ("thunder", ["thunder"]), ("turbpct", ["turbpct"])):
-            prev = self._written.get(group)
-            if prev is None:
+    def external_changes(self):
+        """Groupes dont la valeur dans X-Plane a change depuis notre derniere ecriture.
+
+        Retourne [(groupe, texte "ecrit ... -> lu ...", valeurs lues)].
+        """
+        changed = []
+        for group in [g for g, _ in self.SCALAR_GROUPS] + ["layers"]:
+            expected = self._observed.get(group)
+            if expected is None:
                 continue
-            cur = [num(w[k]) for k in keys]
-            if any(c is None for c in cur):
+            raw = self._read_raw(group)
+            if raw is None:
                 continue
-            new = [(key, c) for (key, _), c in zip(prev[0], cur)]
-            if self._worst(prev[0], new) > 2.0:
-                changed.append(group)
-        prev = self._written.get("layers")
-        if prev is not None:
-            arrs = [l[k].get() for k in ("wind_alt", "wind_dir", "wind_spd", "shear_dir", "shear_spd", "turb")]
-            if all(a is not None and len(a) == 3 for a in arrs):
-                cur = self._layer_values(*[[float(x) for x in a] for a in arrs])
-                if self._worst(prev[0], cur) > 2.0:
-                    changed.append("vent")
+            text, cur = raw
+            if len(cur) == len(expected) and self._worst(expected, cur) > 2.0:
+                written = self._written.get(group)
+                before = written[2][0] if written and written[2] else "?"
+                changed.append((group, "ecrit %s -> lu %s" % (before, text), cur))
         return changed
+
+    def accept_external(self, group, cur):
+        """X-Plane ajuste lui-meme ce groupe : on prend sa valeur comme reference."""
+        self._observed[group] = cur
+
+    def forget_group(self, group):
+        """Ce groupe sera reecrit au prochain passage."""
+        self._written.pop(group, None)
+        self._observed.pop(group, None)
 
     def write_clouds(self, layers, cfg):
         arr = xp_arrays(layers, cfg)
@@ -491,6 +521,7 @@ class XPBridge(object):
         """La prochaine ecriture sera complete (nouveau vol, reprise de controle...)."""
         self._last_friction = None
         self._written = {}
+        self._observed = {}
 
     # ------------------------------------------------------------------
     # Menus

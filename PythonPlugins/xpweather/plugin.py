@@ -98,6 +98,9 @@ class XPWeatherPlugin(object):
         self._state_writes = 0
         self._verify_wx_at = 0.0
         self._external_logged = -1e9
+        self._external_lines = 0
+        self._ext_count = {}
+        self._ext_tolerated = set()
         self._observed_clouds = None
         self._last_rewrite = 0.0
         self._errors = 0
@@ -589,13 +592,29 @@ class XPWeatherPlugin(object):
         if now < self._verify_wx_at:
             return
         self._verify_wx_at = now + 20.0
-        changed = self.bridge.external_changes()
-        if not changed:
-            return
-        if now - self._external_logged >= 300.0:
-            self._external_logged = now
-            self.log("Meteo modifiee hors du plugin (%s) : reecriture" % ", ".join(changed))
-        self.bridge.forget_written()
+        changes = self.bridge.external_changes()
+        seen = set()
+        for group, detail, cur in changes:
+            seen.add(group)
+            n = self._ext_count.get(group, 0) + 1
+            self._ext_count[group] = n
+            if group in self._ext_tolerated or n >= 3:
+                # X-Plane change cette valeur a chaque fois : on ne se bat pas avec lui
+                # (chaque reecriture peut faire reconstruire ses nuages).
+                if group not in self._ext_tolerated:
+                    self._ext_tolerated.add(group)
+                    self.log("X-Plane ajuste lui-meme '%s' (%s) : le plugin arrete de le reecrire en boucle"
+                             % (group, detail))
+                self.bridge.accept_external(group, cur)
+                continue
+            if self._external_lines < 20 or now - self._external_logged >= 300.0:
+                self._external_lines += 1
+                self._external_logged = now
+                self.log("Meteo modifiee hors du plugin : %s %s : reecriture" % (group, detail))
+            self.bridge.forget_group(group)
+        for group in list(self._ext_count):
+            if group not in seen:
+                self._ext_count[group] = 0
 
     def _regen(self):
         """Redessin des nuages par X-Plane apres une ecriture. Retourne un texte pour le journal."""

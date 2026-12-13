@@ -132,12 +132,11 @@ isolé, que le plugin n'utilise pas, demande une clé). Si tu en as une, tu peux
 - **Température** : près du sol, celle des METAR. En croisière, X-Plane 11 ne connaissant que la
   température au niveau de la mer, le plugin la règle pour que la température extérieure à ton
   altitude soit celle de l'OFP (écart ISA réaliste).
-- **Nuages** : X-Plane 11 ne redessine pas les nuages quand un plugin les modifie. Après chaque
-  changement, le plugin lance donc la commande X-Plane « Regenerate weather »
-  (`sim/operation/regen_weather`), et le ciel est redessiné d'un coup. Pour limiter ces redessins,
-  le plugin prend les nuages d'**une seule station de référence** (la plus proche), et ne les change
-  que si la différence est significative, au plus toutes les 10 minutes, et jamais sous 1000 ft sol
-  en vol.
+- **Nuages** : X-Plane 11 reconstruit ses nuages chaque fois qu'un plugin lui écrit certaines valeurs
+  météo, même identiques ; les réécrire en permanence les fait clignoter. Le plugin n'écrit donc que
+  ce qui change vraiment, et si X-Plane ajuste lui-même une valeur, il ne la réécrit pas en boucle.
+  Il prend les nuages d'**une seule station de référence** (la plus proche), et ne les change que si
+  la différence est significative, au plus toutes les 10 minutes, et jamais sous 1000 ft sol en vol.
   Pas de pluie au-dessus des nuages, et la brume se dissipe en montant.
 - **Nouveau vol ou téléportation** (déplacement de plus de 20 km d'un coup) : la météo du nouvel
   endroit est appliquée immédiatement.
@@ -154,8 +153,9 @@ isolé, que le plugin n'utilise pas, demande une clé). Si tu en as une, tu peux
   configuration*.
 - **Erreur de certificat SSL sur Mac** : lance `Install Certificates.command` dans le dossier
   Applications/Python 3.x (voir la doc XPPython3).
-- **Ciel bleu alors que le METAR annonce des nuages** : vérifie que `[nuages_xp11] regenerer = 1`.
-  Le journal doit afficher « regeneration X-Plane » sur les lignes « Nuages appliques ».
+- **Ciel bleu alors que le METAR annonce des nuages** : ouvre la fenêtre météo de X-Plane pour voir
+  si les couches du plugin y sont. Tu peux aussi essayer `[nuages_xp11] regenerer = 1`, qui lance la
+  commande X-Plane « Regenerate weather » après chaque changement de nuages.
 - **Les nuages clignotent** (apparaissent puis disparaissent) : X-Plane 11 reconstruit ses nuages
   quand on lui écrit certaines valeurs météo, même identiques. Pour savoir lesquelles : au sol, sur
   un aéroport nuageux, attends une minute que les nuages soient stables, puis clique une à une les

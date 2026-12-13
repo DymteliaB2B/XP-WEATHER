@@ -174,8 +174,7 @@ class SimbriefFlightTest(unittest.TestCase):
             self.assertTrue(any("LFPG-LFMN" in t for t in fake.menu_texts()))
 
             events, jumps, n_clouds = self.fly(h)
-            # chaque ecriture de nuages est suivie d'une regeneration X-Plane, et seulement elle
-            self.assertEqual(fake.commands_run.count("sim/operation/regen_weather"), self.cloud_writes(h))
+            self.assertEqual(fake.commands_run, [])  # pas de "Regenerate weather" par defaut
 
             # Aucune variation brutale (limites par pas de 0,5 s)
             cfg = h.app.cfg
@@ -302,14 +301,14 @@ class SimbriefFlightTest(unittest.TestCase):
                 h.tick()
             self.assertAlmostEqual(h.snapshot()["qnh"], 1008.0, delta=0.05)
             with io.open(os.path.join(h.dir, "XPWeather.log"), encoding="utf-8") as f:
-                self.assertIn("Meteo modifiee hors du plugin (qnh)", f.read())
+                self.assertIn("Meteo modifiee hors du plugin : qnh ecrit qnh=29.7", f.read())
         finally:
             h.close()
 
-    def test_sans_regeneration(self):
+    def test_sans_regeneration_par_defaut(self):
         fake = FakeXP()
         fake.set_aircraft(LFPG[0], LFPG[1], LFPG[2] + 2, 2.0, True)
-        h = Harness(SIMBRIEF_INI + u"[nuages_xp11]\nregenerer = 0\n", fake)
+        h = Harness(SIMBRIEF_INI, fake)
         try:
             h.wait_ready()
             self.assertGreaterEqual(self.cloud_writes(h), 1)
@@ -317,13 +316,38 @@ class SimbriefFlightTest(unittest.TestCase):
         finally:
             h.close()
 
-    def test_regeneration_apres_modification_externe(self):
-        fake = FakeXP()
+    def test_x_plane_ajuste_une_valeur(self):
+        """X-Plane modifie toujours la temperature ecrite : pas de combat sans fin."""
+        class AdjustingXP(FakeXP):
+            def setDataf(self, ref, v):
+                if ref == "sim/weather/temperature_sealevel_c":
+                    v = v - 0.7  # X-Plane "arrondit" a sa facon
+                FakeXP.setDataf(self, ref, v)
+        fake = AdjustingXP()
         fake.set_aircraft(LFPG[0], LFPG[1], LFPG[2] + 2, 2.0, True)
         h = Harness(SIMBRIEF_INI, fake)
         try:
             h.wait_ready()
-            self.assertEqual(fake.commands_run, ["sim/operation/regen_weather"])
+            for _ in range(int(120 / DT)):
+                h.tick()
+            n = len(fake.write_log)
+            for _ in range(int(300 / DT)):
+                h.tick()
+            self.assertEqual(fake.write_log[n:], [])  # plus aucune ecriture
+            with io.open(os.path.join(h.dir, "XPWeather.log"), encoding="utf-8") as f:
+                log = f.read()
+            self.assertIn("X-Plane ajuste lui-meme 'temp'", log)
+            self.assertEqual(log.count("Meteo modifiee hors du plugin : temp"), 2)
+        finally:
+            h.close()
+
+    def test_regeneration_apres_modification_externe(self):
+        fake = FakeXP()
+        fake.set_aircraft(LFPG[0], LFPG[1], LFPG[2] + 2, 2.0, True)
+        h = Harness(SIMBRIEF_INI + u"[nuages_xp11]\nregenerer = 1\n", fake)
+        try:
+            h.wait_ready()
+            self.assertEqual(fake.commands_run, ["sim/operation/regen_weather"])  # regenerer = 1
             for _ in range(20):
                 h.tick()
             # l'utilisateur change les nuages dans la fenetre meteo de X-Plane
@@ -491,7 +515,7 @@ class WriteThresholdTest(unittest.TestCase):
         self.assertEqual(self.writes(), n + 1 + 18)
         self.assertEqual(b.external_changes(), [])
         self.xp.refs["sim/weather/wind_speed_kt[2]"]["value"] = 70.0
-        self.assertEqual(b.external_changes(), ["vent"])
+        self.assertEqual([c[0] for c in b.external_changes()], ["layers"])
         b.forget_written()
         b.write(out, cfg, 21.0)
         self.assertEqual(self.xp.layer("wind_speed_kt")[2], 40.0)

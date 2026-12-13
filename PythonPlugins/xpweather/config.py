@@ -88,10 +88,10 @@ couverture_ovc = 5
 couverture_stratus = 6
 ; 0 = ne pas écrire cloud_coverage (seulement cloud_type)
 ecrire_couverture = 1
-; 1 = après chaque changement de nuages, demande à X-Plane de redessiner
-; la météo (commande sim/operation/regen_weather). Sans cela, X-Plane 11
-; garde les nuages déjà affichés (ciel bleu). Le ciel est redessiné d'un coup.
-regenerer = 1
+; 1 = après chaque changement de nuages, lance aussi la commande X-Plane
+; "Regenerate weather". Inutile en général (X-Plane redessine déjà les nuages
+; quand le plugin les écrit) et elle peut remettre la météo à d'autres valeurs.
+regenerer = 0
 """
 
 
@@ -300,4 +300,4 @@ class Config(object):
 
     @property
     def regen_weather(self):
-        return self.get_bool("nuages_xp11", "regenerer", True)
+        return self.get_bool("nuages_xp11", "regenerer", False)
