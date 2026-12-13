@@ -462,6 +462,31 @@ class XPBridge(object):
             self.log("Echec de %s : %s" % (REGEN_COMMAND, e))
             return False
 
+    # Diagnostic : reecrire a l'identique les valeurs actuelles de X-Plane,
+    # pour voir lesquelles font reconstruire (clignoter) les nuages.
+    DIAG_SCALARS = {"qnh": ["qnh"], "temp": ["temp", "dew"], "vis": ["vis"], "rain": ["rain"],
+                    "thunder": ["thunder"], "turbpct": ["turbpct"]}
+    DIAG_LAYERS = {"wind_alt": ["wind_alt"], "wind": ["wind_dir", "wind_spd"],
+                   "shear": ["shear_dir", "shear_spd"], "turb": ["turb"],
+                   "clouds": ["cloud_base", "cloud_tops", "cloud_type", "cloud_cov"]}
+
+    def rewrite_same(self, group):
+        """Reecrit telles quelles les valeurs actuelles d'un groupe. Retourne le texte ecrit."""
+        done = []
+        for key in self.DIAG_SCALARS.get(group, []):
+            ref = self.w.get(key)
+            v = ref.get(None) if ref is not None else None
+            if v is not None:
+                ref.set(v)
+                done.append("%s=%s" % (key, round(float(v), 4)))
+        for key in self.DIAG_LAYERS.get(group, []):
+            lr = self.layers.get(key)
+            vals = lr.get() if lr is not None and lr.ok else None
+            if vals:
+                lr.set(vals)
+                done.append("%s=%s" % (key, [round(float(x), 2) for x in vals]))
+        return ", ".join(done)
+
     def forget_written(self):
         """La prochaine ecriture sera complete (nouveau vol, reprise de controle...)."""
         self._last_friction = None
@@ -476,6 +501,12 @@ class XPBridge(object):
         idx = self._append(plugins, title, 0)
         menu = xp.createMenu(title, plugins, idx, handler, 0)
         self._menus.append((menu, plugins, idx))
+        return menu
+
+    def create_submenu(self, parent, title, handler):
+        idx = self._append(parent, title, 0)
+        menu = self.xp.createMenu(title, parent, idx, handler, 0)
+        self._menus.append((menu, parent, idx))
         return menu
 
     def _append(self, menu, name, ref):

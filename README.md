@@ -156,6 +156,12 @@ isolé, que le plugin n'utilise pas, demande une clé). Si tu en as une, tu peux
   Applications/Python 3.x (voir la doc XPPython3).
 - **Ciel bleu alors que le METAR annonce des nuages** : vérifie que `[nuages_xp11] regenerer = 1`.
   Le journal doit afficher « regeneration X-Plane » sur les lignes « Nuages appliques ».
+- **Les nuages clignotent** (apparaissent puis disparaissent) : X-Plane 11 reconstruit ses nuages
+  quand on lui écrit certaines valeurs météo, même identiques. Pour savoir lesquelles : au sol, sur
+  un aéroport nuageux, attends une minute que les nuages soient stables, puis clique une à une les
+  entrées de *Plugins > XP-Weather > Diagnostic nuages*. Chacune réécrit à l'identique une seule
+  catégorie (pression, visibilité, vent...) ; note celles qui font clignoter les nuages. Chaque
+  clic est noté dans le journal.
 - **Les nuages ne ressemblent pas au METAR** : la correspondance entre types METAR et codes
   `cloud_type` / `cloud_coverage` de X-Plane 11 est réglable dans la section `[nuages_xp11]`.
   Le journal indique à chaque changement les codes envoyés.

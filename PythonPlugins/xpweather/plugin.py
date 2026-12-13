@@ -22,6 +22,24 @@ MSG_AIRPORT_LOADED = 103
 # Identifiants des elements de menu
 M_ACTIVE, M_SIMBRIEF, M_IVAO, M_RELOAD, M_CONFIG, M_STATUS, M_DETAIL, M_CLOUDS = range(1, 9)
 
+# Sous-menu "Diagnostic nuages" : chaque element reecrit a l'identique une
+# categorie de valeurs meteo, pour trouver celles qui font clignoter les nuages.
+DIAG_ITEMS = [
+    (101, "Réécrire : pression (QNH)", "qnh"),
+    (102, "Réécrire : température / rosée", "temp"),
+    (103, "Réécrire : visibilité", "vis"),
+    (104, "Réécrire : pluie", "rain"),
+    (105, "Réécrire : orages", "thunder"),
+    (106, "Réécrire : turbulence (globale)", "turbpct"),
+    (107, "Réécrire : altitudes des couches de vent", "wind_alt"),
+    (108, "Réécrire : vent (direction / vitesse)", "wind"),
+    (109, "Réécrire : rafales", "shear"),
+    (110, "Réécrire : turbulence (couches)", "turb"),
+    (111, "Réécrire : nuages", "clouds"),
+    (112, "Commande X-Plane : Regenerate weather", "regen"),
+]
+DIAG_BY_REF = dict((ref, (label, group)) for ref, label, group in DIAG_ITEMS)
+
 
 def _load_simbrief(user):
     return simbrief.parse_ofp(simbrief.fetch_ofp(user))
@@ -178,6 +196,10 @@ class XPWeatherPlugin(object):
         self.items[M_STATUS] = b.add_item(m, "Statut : -", M_STATUS)
         self.items[M_DETAIL] = b.add_item(m, "-", M_DETAIL)
         self.items[M_CLOUDS] = b.add_item(m, "-", M_CLOUDS)
+        b.add_separator(m)
+        diag = b.create_submenu(m, "Diagnostic nuages", self.menu_handler)
+        for ref, label, _ in DIAG_ITEMS:
+            b.add_item(diag, label, ref)
         self.menu = m
         self._refresh_menu(force=True)
 
@@ -198,6 +220,8 @@ class XPWeatherPlugin(object):
                 self._start_source(force_clouds=True)
             elif item == M_CONFIG:
                 self.reload_config()
+            elif item in DIAG_BY_REF:
+                self._diagnostic(*DIAG_BY_REF[item])
         except Exception:
             self.log("Erreur dans le menu :\n" + traceback.format_exc())
         self._refresh_menu(force=True)
@@ -551,6 +575,14 @@ class XPWeatherPlugin(object):
         if now - self._last_menu_update >= 2.0:
             self._last_menu_update = now
             self._refresh_menu()
+
+    def _diagnostic(self, label, group):
+        if group == "regen":
+            ok = self.bridge.regen_weather()
+            self.log("Diagnostic : %s (%s)" % (label, "envoyee" if ok else "impossible"))
+            return
+        done = self.bridge.rewrite_same(group)
+        self.log("Diagnostic : %s -> reecriture identique de %s" % (label, done or "rien (dataref introuvable)"))
 
     def _verify_weather(self, now):
         """Si X-Plane (ou l'utilisateur) a change une valeur, on la reecrit."""

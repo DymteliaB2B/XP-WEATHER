@@ -495,3 +495,36 @@ class WriteThresholdTest(unittest.TestCase):
         b.forget_written()
         b.write(out, cfg, 21.0)
         self.assertEqual(self.xp.layer("wind_speed_kt")[2], 40.0)
+
+
+class DiagnosticMenuTest(unittest.TestCase):
+    def test_reecriture_identique(self):
+        fake = FakeXP()
+        fake.set_aircraft(LFPG[0], LFPG[1], LFPG[2] + 2, 2.0, True)
+        plugin_mod_orig = plugin_mod._load_simbrief
+        plugin_mod._load_simbrief = lambda user: ofp_data()
+        h = Harness(SIMBRIEF_INI, fake)
+        try:
+            h.wait_ready()
+            for _ in range(int(60 / DT)):
+                h.tick()
+            before = dict((k, v["value"]) for k, v in fake.refs.items())
+            n = len(fake.write_log)
+            for ref, label, group in plugin_mod.DIAG_ITEMS:
+                fake.click(label)
+            after = dict((k, v["value"]) for k, v in fake.refs.items())
+            self.assertEqual(before, after)  # memes valeurs...
+            written = set(name for name, _ in fake.write_log[n:])
+            for name in ("sim/weather/barometer_sealevel_inhg", "sim/weather/visibility_reported_m",
+                         "sim/weather/wind_speed_kt[1]", "sim/weather/cloud_type[0]"):
+                self.assertIn(name, written)  # ... mais bien reecrites
+            self.assertIn("sim/operation/regen_weather", fake.commands_run)
+            with io.open(os.path.join(h.dir, "XPWeather.log"), encoding="utf-8") as f:
+                log = f.read()
+            self.assertEqual(log.count("Diagnostic : "), len(plugin_mod.DIAG_ITEMS))
+            self.assertNotIn("introuvable", log)
+            h.app.stop()
+            self.assertEqual(fake.menu_texts(), [])  # menus et sous-menu retires
+        finally:
+            plugin_mod._load_simbrief = plugin_mod_orig
+            h.close()
