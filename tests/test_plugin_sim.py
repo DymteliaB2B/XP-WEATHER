@@ -168,6 +168,8 @@ class SimbriefFlightTest(unittest.TestCase):
             self.assertTrue(any("LFPG-LFMN" in t for t in fake.menu_texts()))
 
             events, jumps, n_clouds = self.fly(h)
+            # chaque ecriture de nuages est suivie d'une regeneration X-Plane, et seulement elle
+            self.assertEqual(fake.commands_run.count("sim/operation/regen_weather"), self.cloud_writes(h))
 
             # Aucune variation brutale (limites par pas de 0,5 s)
             cfg = h.app.cfg
@@ -272,6 +274,40 @@ class SimbriefFlightTest(unittest.TestCase):
             self.assertLess(math.hypot(after[0] - before[0], after[1] - before[1]), 0.1)
             self.assertAlmostEqual(h.snapshot()["qnh"], 30.10 * 33.8639, delta=0.01)
             fly(60.0, after, h.snapshot()["qnh"])
+        finally:
+            h.close()
+
+    def test_sans_regeneration(self):
+        fake = FakeXP()
+        fake.set_aircraft(LFPG[0], LFPG[1], LFPG[2] + 2, 2.0, True)
+        h = Harness(SIMBRIEF_INI + u"[nuages_xp11]\nregenerer = 0\n", fake)
+        try:
+            h.wait_ready()
+            self.assertGreaterEqual(self.cloud_writes(h), 1)
+            self.assertEqual(fake.commands_run, [])
+        finally:
+            h.close()
+
+    def test_regeneration_apres_modification_externe(self):
+        fake = FakeXP()
+        fake.set_aircraft(LFPG[0], LFPG[1], LFPG[2] + 2, 2.0, True)
+        h = Harness(SIMBRIEF_INI, fake)
+        try:
+            h.wait_ready()
+            self.assertEqual(fake.commands_run, ["sim/operation/regen_weather"])
+            for _ in range(20):
+                h.tick()
+            # l'utilisateur change les nuages dans la fenetre meteo de X-Plane
+            fake.refs["sim/weather/cloud_type[0]"]["value"] = 1
+            fake.refs["sim/weather/cloud_coverage[0]"]["value"] = 1.0
+            for _ in range(int(300 / DT)):
+                h.tick()
+            self.assertEqual(h.snapshot()["cloud_type"], [3, 4, 0])
+            self.assertEqual(fake.commands_run, ["sim/operation/regen_weather"] * 2)
+            with io.open(os.path.join(h.dir, "XPWeather.log"), encoding="utf-8") as f:
+                log = f.read()
+            self.assertIn("(type=[1, 4, 0] couverture=['1.0', '5.0', '0.0']", log)
+            self.assertIn("| regeneration X-Plane |", log)
         finally:
             h.close()
 

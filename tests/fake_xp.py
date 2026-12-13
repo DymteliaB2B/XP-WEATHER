@@ -35,6 +35,7 @@ class FakeXP(object):
         self._next_menu = 100
         self.loops = []
         self.spoken = []
+        self.commands_run = []
         self.navaids = []
         self.Menu_Checked = Menu_Checked
         self.Menu_Unchecked = Menu_Unchecked
@@ -202,6 +203,12 @@ class FakeXP(object):
 
     def unregisterFlightLoopCallback(self, cb, ref):
         self.loops.remove(cb)
+
+    def findCommand(self, name):
+        return ("cmd", name) if name == "sim/operation/regen_weather" else None
+
+    def commandOnce(self, ref):
+        self.commands_run.append(ref[1])
 
     def speakString(self, text):
         self.spoken.append(text)

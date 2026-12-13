@@ -11,6 +11,7 @@ from .clouds import xp_arrays
 from .engine import AircraftState
 
 T_INT, T_FLOAT, T_DOUBLE, T_FLOATARR, T_INTARR = 1, 2, 4, 8, 16
+REGEN_COMMAND = "sim/operation/regen_weather"
 
 
 class DataRef(object):
@@ -192,6 +193,7 @@ class XPBridge(object):
         self.a = {}
         self._last_friction = None
         self._menus = []
+        self._regen_cmd = None  # None = pas encore cherchee, False = introuvable
 
     # ------------------------------------------------------------------
     # Datarefs
@@ -330,6 +332,36 @@ class XPBridge(object):
         if all(x is None for x in cur.values()):
             return None
         return cur
+
+    def regen_weather(self):
+        """Demande a X-Plane de redessiner la meteo (commande "Regenerate weather").
+
+        X-Plane 11 ne reconstruit pas les nuages affiches quand un plugin
+        modifie les datarefs : sans cette commande, le ciel reste inchange.
+        Retourne True si la commande a ete envoyee.
+        """
+        if self._regen_cmd is None:
+            find = self._fn("findCommand", "XPLMFindCommand")
+            ref = None
+            if find is not None:
+                try:
+                    ref = find(REGEN_COMMAND)
+                except Exception:
+                    ref = None
+            self._regen_cmd = ref if ref else False
+            if not ref:
+                self.log("Commande %s introuvable : les nuages risquent de ne pas s'afficher" % REGEN_COMMAND)
+        if not self._regen_cmd:
+            return False
+        once = self._fn("commandOnce", "XPLMCommandOnce")
+        if once is None:
+            return False
+        try:
+            once(self._regen_cmd)
+            return True
+        except Exception as e:
+            self.log("Echec de %s : %s" % (REGEN_COMMAND, e))
+            return False
 
     def forget_written(self):
         self._last_friction = None

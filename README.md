@@ -129,9 +129,12 @@ isolé, que le plugin n'utilise pas, demande une clé). Si tu en as une, tu peux
 - **Température** : près du sol, celle des METAR. En croisière, X-Plane 11 ne connaissant que la
   température au niveau de la mer, le plugin la règle pour que la température extérieure à ton
   altitude soit celle de l'OFP (écart ISA réaliste).
-- **Nuages** : dans X-Plane 11, modifier un nuage provoque un redessin visible. Le plugin prend donc
-  les nuages d'**une seule station de référence** (la plus proche), et ne les change que si la
-  différence est significative, au plus toutes les 10 minutes, et jamais sous 1000 ft sol en vol.
+- **Nuages** : X-Plane 11 ne redessine pas les nuages quand un plugin les modifie. Après chaque
+  changement, le plugin lance donc la commande X-Plane « Regenerate weather »
+  (`sim/operation/regen_weather`), et le ciel est redessiné d'un coup. Pour limiter ces redessins,
+  le plugin prend les nuages d'**une seule station de référence** (la plus proche), et ne les change
+  que si la différence est significative, au plus toutes les 10 minutes, et jamais sous 1000 ft sol
+  en vol.
   Pas de pluie au-dessus des nuages, et la brume se dissipe en montant.
 - **Nouveau vol ou téléportation** (déplacement de plus de 20 km d'un coup) : la météo du nouvel
   endroit est appliquée immédiatement.
@@ -148,11 +151,14 @@ isolé, que le plugin n'utilise pas, demande une clé). Si tu en as une, tu peux
   configuration*.
 - **Erreur de certificat SSL sur Mac** : lance `Install Certificates.command` dans le dossier
   Applications/Python 3.x (voir la doc XPPython3).
+- **Ciel bleu alors que le METAR annonce des nuages** : vérifie que `[nuages_xp11] regenerer = 1`.
+  Le journal doit afficher « regeneration X-Plane » sur les lignes « Nuages appliques ».
 - **Les nuages ne ressemblent pas au METAR** : la correspondance entre types METAR et codes
   `cloud_type` / `cloud_coverage` de X-Plane 11 est réglable dans la section `[nuages_xp11]`.
   Le journal indique à chaque changement les codes envoyés.
 - **Un autre plugin modifie la météo** : XP-Weather réapplique ses nuages et l'écrit dans le journal
-  (« Nuages modifies par X-Plane ou un autre plugin ») ; désactive l'autre plugin.
+  (« Nuages modifies par X-Plane ou un autre plugin », avec les valeurs trouvées) ; désactive
+  l'autre plugin. Modifier les nuages dans la fenêtre météo de X-Plane produit le même message.
 
 ## Développement
 

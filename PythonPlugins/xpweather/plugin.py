@@ -481,11 +481,12 @@ class XPWeatherPlugin(object):
                 self.bridge.write(out, self.cfg)
                 if out.clouds is not None:
                     arr = self.bridge.write_clouds(out.clouds, self.cfg)
+                    regen = self._regen()
                     sky = " ".join(c.describe(self.engine.cloud_station.elev_m) for c in out.clouds) or "ciel clair"
                     cs = self.engine.cloud_station
-                    self.log("Nuages appliques (%s) : %s | type=%s couverture=%s | METAR %s" % (
+                    self.log("Nuages appliques (%s) : %s | type=%s couverture=%s base=%s%s | METAR %s" % (
                         cs.icao, sky, arr["type"], ["%.1f" % c for c in arr["coverage"]],
-                        getattr(cs.metar, "raw", "?")))
+                        ["%.0f" % b for b in arr["base"]], regen, getattr(cs.metar, "raw", "?")))
                     self._observed_clouds = None
                     self._verify_at = now + 3.0
                 else:
@@ -544,6 +545,12 @@ class XPWeatherPlugin(object):
             self._last_menu_update = now
             self._refresh_menu()
 
+    def _regen(self):
+        """Redessin des nuages par X-Plane apres une ecriture. Retourne un texte pour le journal."""
+        if not self.cfg.regen_weather:
+            return ""
+        return " | regeneration X-Plane" if self.bridge.regen_weather() else " | regeneration impossible"
+
     def _verify_clouds(self, now):
         """Detecte si X-Plane (ou un autre plugin) a modifie nos nuages."""
         if now < self._verify_at or self.engine.scheduler.applied is None:
@@ -560,8 +567,11 @@ class XPWeatherPlugin(object):
         if now - self._last_rewrite < 120.0:
             return
         self._last_rewrite = now
-        self.log("Nuages modifies par X-Plane ou un autre plugin : reapplication")
+        self.log("Nuages modifies par X-Plane ou un autre plugin (type=%s couverture=%s base=%s) : reapplication" % (
+            [int(round(x)) for x in cur["cloud_type"]], ["%.1f" % x for x in cur["cloud_cov"]],
+            ["%.0f" % x for x in cur["cloud_base"]]))
         self.bridge.write_clouds(self.engine.scheduler.applied, self.cfg)
+        self._regen()
         self._observed_clouds = None
         self._verify_at = now + 3.0
 
