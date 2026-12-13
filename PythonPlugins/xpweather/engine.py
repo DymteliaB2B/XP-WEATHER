@@ -76,6 +76,11 @@ def synthetic_wind_aloft(u_s, v_s, height_m):
     return geo.wind_to_uv((d + veer) % 360.0, min(spd, 80.0))
 
 
+def profile_weight(dist_km):
+    """Poids d'un profil d'altitude selon la distance : entier a moins de 150 km, nul au-dela de 300 km."""
+    return geo.clamp(1.0 - (dist_km - 150.0) / 150.0, 0.0, 1.0)
+
+
 def interp_layers(layers, alt_m):
     """Valeurs des couches de vent X-Plane a une altitude (interpolation lineaire).
 
@@ -102,6 +107,9 @@ class WeatherEngine(object):
         self.log = log or (lambda msg: None)
         self.data = None
         self.extra_profile = None  # vents SimBrief utilises en mode IVAO
+        self.aloft = None  # vents/temperatures en altitude Open-Meteo (prioritaires)
+        self.cruise_detected_m = None  # palier le plus haut tenu pendant ce vol
+        self._level = None  # (altitude, instant) debut du palier en cours
         self.scheduler = CloudScheduler()
         # Application immediate (nouveau vol, teleportation)
         self._snap_pending = False
@@ -217,6 +225,7 @@ class WeatherEngine(object):
                 self.log("Deplacement de %.0f km detecte : application immediate de la meteo" % moved)
                 snap = True
         self._last_pos = (st.lat, st.lon)
+        self._track_cruise(st, now)
 
         out = Output()
         neigh, radius = self._neighbours(st, now)
@@ -228,6 +237,20 @@ class WeatherEngine(object):
         self._takeover_pending = False
         self.last_output = out
         return out
+
+    def _track_cruise(self, st, now, hold_s=60.0, tol_m=60.0):
+        """Palier de croisiere : plus haute altitude tenue (a +-60 m) pendant une minute."""
+        if st.on_ground:
+            self.cruise_detected_m, self._level = None, None
+            return
+        lv = self._level
+        if lv is None or abs(st.alt_m - lv[0]) > tol_m:
+            self._level = (st.alt_m, now)
+            return
+        if now - lv[1] >= hold_s and lv[0] > WIND_LAYER1_M + 900.0:
+            if self.cruise_detected_m is None or lv[0] > self.cruise_detected_m + 150.0:
+                self.cruise_detected_m = lv[0]
+                self.log("Palier de croisiere detecte : %.0f ft" % (lv[0] / geo.FT_TO_M))
 
     def _neighbours(self, st, now):
         data = self.data
@@ -316,47 +339,54 @@ class WeatherEngine(object):
         tfac = cfg.turbulence_factor
         turb_surf = geo.clamp((turb_surf + thunder_t * 3.0) * tfac, 0.0, 10.0)
 
-        # Profil d'altitude (SimBrief)
-        prof = self.data.profile
-        if prof is None and self.data.source == "ivao" and cfg.simbrief_winds_in_ivao:
-            prof = self.extra_profile
+        # Profils d'altitude, du moins au plus prioritaire : OFP SimBrief, Open-Meteo
+        ofp = self.data.profile
+        if ofp is None and self.data.source == "ivao" and cfg.simbrief_winds_in_ivao:
+            ofp = self.extra_profile
+        profs = [p for p in (ofp, self.aloft) if p is not None and len(p)]
 
-        # Couches de vent fixes : 0 = surface, 1 = ~FL100, 2 = croisiere
+        # Couches de vent fixes : 0 = surface, 1 = ~FL100, 2 = croisiere (OFP, ou
+        # FL310 par defaut ; releve si l'avion se stabilise plus haut)
         l0 = self.s_l0.snap(elev_t + 150.0) if (snap or self.s_l0.value is None) else self.s_l0.update(elev_t + 150.0, dt)
         h = st.alt_m
-        cruise_m = getattr(prof, "cruise_m", None) if prof is not None else None
-        ref_alt = cruise_m or WIND_LAYER2_M
+        cruise_m = getattr(ofp, "cruise_m", None) if ofp is not None else None
+        ref_alt = max(cruise_m or WIND_LAYER2_M, self.cruise_detected_m or 0.0)
         l1 = max(l0 + 600.0, WIND_LAYER1_M)
         l2 = max(l1 + 900.0, ref_alt)
         alts = [l0, l1, l2]
 
         winds = [(su, sv)]
         turbs = [turb_surf]
-        prof_weight, oat_here = 0.0, None
         for alt in (l1, l2):
-            syn_u, syn_v = synthetic_wind_aloft(su, sv, alt - elev_t)
-            u, v, turb = syn_u, syn_v, 0.0
-            if prof is not None and len(prof):
+            u, v = synthetic_wind_aloft(su, sv, alt - elev_t)
+            turb = 0.0
+            for prof in profs:
                 smp = prof.sample(st.lat, st.lon, alt)
                 if smp is not None:
-                    wp = geo.clamp(1.0 - (smp.dist_km - 150.0) / 150.0, 0.0, 1.0)
-                    u = geo.lerp(syn_u, smp.u, wp)
-                    v = geo.lerp(syn_v, smp.v, wp)
-                    turb = smp.turb * wp
+                    wp = profile_weight(smp.dist_km)
+                    u, v = geo.lerp(u, smp.u, wp), geo.lerp(v, smp.v, wp)
+                    turb = geo.lerp(turb, smp.turb, wp)
             if alt < 8000.0:
                 turb += thunder_t * 2.0
             winds.append((u, v))
             turbs.append(geo.clamp(turb * tfac, 0.0, 10.0))
 
-        # Temperature en altitude : celle de l'OFP au niveau de croisiere. X-Plane
+        # Temperature en altitude : celle du profil au niveau de croisiere. X-Plane
         # en deduit lui-meme les temperatures intermediaires (gradient standard),
         # donc rien a reecrire pendant la montee une fois au-dessus de la couche
         # de transition.
-        if prof is not None and len(prof) and cfg.temperature_aloft:
-            smp = prof.sample(st.lat, st.lon, ref_alt)
-            if smp is not None and smp.oat is not None:
-                prof_weight = geo.clamp(1.0 - (smp.dist_km - 150.0) / 150.0, 0.0, 1.0)
-                oat_here = smp.oat
+        prof_weight, oat_here = 0.0, None
+        if cfg.temperature_aloft:
+            for prof in profs:
+                smp = prof.sample(st.lat, st.lon, l2)
+                if smp is None or smp.oat is None:
+                    continue
+                wp = profile_weight(smp.dist_km)
+                if wp <= 0.0:
+                    continue
+                oat_here = smp.oat if oat_here is None else geo.lerp(oat_here, smp.oat, wp)
+                prof_weight += (1.0 - prof_weight) * wp
+        ref_alt = l2
 
         # Temperature : METAR pres du sol, OFP en altitude
         t_sl_t = t_sl_surface

@@ -6,8 +6,8 @@ import unittest
 
 from tests import FIXTURES
 from xpweather.config import IVAO_API_URL, Config
-from xpweather.geo import FT_TO_M, uv_to_wind
-from xpweather.sources import ivao, simbrief
+from xpweather.geo import FT_TO_M, distance_km, uv_to_wind
+from xpweather.sources import ivao, openmeteo, simbrief
 from xpweather.sources.net import FetchError
 
 
@@ -174,3 +174,101 @@ class IvaoTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+OM_FIXTURE = os.path.join(FIXTURES, "openmeteo_edlp.json")
+OM_T0 = 1765620000  # premiere heure du fichier
+
+
+class OpenMeteoTest(unittest.TestCase):
+    """Reponse au format documente de l'API Open-Meteo (5 points autour de EDLP)."""
+
+    def data(self):
+        with open(OM_FIXTURE, "rb") as f:
+            return openmeteo.parse(f.read(), center=(51.6, 8.6))
+
+    def test_url(self):
+        pts = openmeteo.grid_points(51.6, 8.6)
+        self.assertEqual(len(pts), 5)
+        self.assertAlmostEqual(distance_km(51.6, 8.6, *pts[1]), openmeteo.RING_KM, delta=2.0)
+        self.assertAlmostEqual(distance_km(51.6, 8.6, *pts[2]), openmeteo.RING_KM, delta=2.0)
+        url = openmeteo.build_url(pts)
+        self.assertTrue(url.startswith("https://api.open-meteo.com/v1/forecast?latitude=51.600,52.949"))
+        for part in ("wind_speed_250hPa", "geopotential_height_150hPa", "temperature_850hPa",
+                     "wind_speed_unit=kn", "timeformat=unixtime", "forecast_hours=6", "past_hours=1"):
+            self.assertIn(part, url)
+        self.assertNotIn("models=", url)  # best_match : valeur par defaut de l'API
+        self.assertIn("models=ecmwf_ifs025", openmeteo.build_url(pts, "ecmwf_ifs025"))
+        # pres de l'antimeridien et du pole : coordonnees valides
+        for lat, lon in openmeteo.grid_points(89.5, 179.5):
+            self.assertTrue(-90 < lat < 90 and -180 <= lon < 180)
+
+    def test_decodage(self):
+        data = self.data()
+        self.assertEqual(len(data), 5)
+        prof = data.profile_at(OM_T0)
+        # Au centre, niveau 250 hPa (10390 m) : 280/112, -54.3 C
+        smp = prof.sample(51.6, 8.6, 10390.0)
+        d, s = uv_to_wind(smp.u, smp.v)
+        self.assertAlmostEqual(d, 280.0, delta=1.0)
+        self.assertAlmostEqual(s, 112.0, delta=1.0)
+        self.assertAlmostEqual(smp.oat, -54.3, delta=0.3)
+        self.assertLess(smp.dist_km, 1.0)
+        # Entre deux niveaux : interpolation verticale
+        mid = prof.sample(51.6, 8.6, (10390.0 + 11820.0) / 2)
+        self.assertAlmostEqual(uv_to_wind(mid.u, mid.v)[1], 104.0, delta=1.5)
+        # Une demi-heure plus tard : interpolation dans le temps (+0.5 kt par heure)
+        later = data.profile_at(OM_T0 + 1800).sample(51.6, 8.6, 10390.0)
+        self.assertAlmostEqual(uv_to_wind(later.u, later.v)[1], 112.25, delta=0.3)
+        # Hors des heures disponibles : premiere / derniere heure
+        first = data.profile_at(0).sample(51.6, 8.6, 10390.0)
+        last = data.profile_at(OM_T0 + 10 * 3600).sample(51.6, 8.6, 10390.0)
+        self.assertAlmostEqual(uv_to_wind(first.u, first.v)[1], 112.0, delta=1.0)
+        self.assertAlmostEqual(uv_to_wind(last.u, last.v)[1], 115.0, delta=1.0)
+
+    def test_turbulence_de_cisaillement(self):
+        calm = [(3000.0, 10.0, 0.0, -5.0), (6000.0, 20.0, 0.0, -25.0)]  # ~1 kt / 1000 ft
+        self.assertEqual(openmeteo.shear_turbulence(calm), [0.0, 0.0])
+        strong = [(9000.0, 40.0, 0.0, -45.0), (10000.0, 100.0, 0.0, -50.0)]  # ~18 kt / 1000 ft
+        self.assertTrue(all(t > 2.0 for t in openmeteo.shear_turbulence(strong)))
+
+    def test_altitude_pression(self):
+        self.assertAlmostEqual(openmeteo.pressure_altitude_m(500), 5574.0, delta=15.0)
+        self.assertAlmostEqual(openmeteo.pressure_altitude_m(250), 10363.0, delta=15.0)
+        self.assertAlmostEqual(openmeteo.pressure_altitude_m(150), 13608.0, delta=20.0)
+
+    def test_erreurs(self):
+        orig = openmeteo.http_get
+        try:
+            def quota(url, headers=None, timeout=25.0):
+                raise FetchError("HTTP 429", status=429,
+                                 body=b'{"error":true,"reason":"Daily API request limit exceeded. Please try again tomorrow."}')
+            openmeteo.http_get = quota
+            with self.assertRaises(FetchError) as ctx:
+                openmeteo.fetch("https://api.open-meteo.com/v1/forecast?x")
+            self.assertEqual(ctx.exception.status, 429)
+            self.assertIn("quota", str(ctx.exception))
+        finally:
+            openmeteo.http_get = orig
+        with self.assertRaises(FetchError) as ctx:
+            openmeteo.parse(b'{"error":true,"reason":"Cannot initialize WeatherVariable from invalid String value"}')
+        self.assertIn("invalid String", str(ctx.exception))
+        with self.assertRaises(FetchError):
+            openmeteo.parse(b"<html>")
+        with self.assertRaises(FetchError):
+            openmeteo.parse(b'[{"latitude": 1, "longitude": 2, "hourly": {"time": []}}]')
+
+    def test_un_seul_point_et_valeurs_manquantes(self):
+        with open(OM_FIXTURE) as f:
+            items = json.load(f)
+        one = items[0]
+        one["hourly"]["temperature_300hPa"] = [None] * 7
+        one["hourly"]["wind_speed_150hPa"] = [None] * 7
+        del one["hourly"]["geopotential_height_850hPa"]
+        data = openmeteo.parse(json.dumps(one).encode("utf-8"))  # un objet seul, pas une liste
+        self.assertEqual(len(data), 1)
+        prof = data.profile_at(OM_T0)
+        self.assertEqual(len(prof.columns[0][2]), 7)  # niveau 150 hPa sans vent : ignore
+        smp = prof.sample(51.6, 8.6, 9170.0)
+        self.assertAlmostEqual(smp.oat, 15.0 - 6.5 * 9.17, delta=0.5)  # temperature standard
+        self.assertAlmostEqual(prof.columns[0][2][0][0], openmeteo.pressure_altitude_m(850), delta=1.0)

@@ -10,6 +10,7 @@ from xpweather.geo import FT_TO_M, ISA_LAPSE_C_PER_M, uv_to_wind, wind_to_uv
 from xpweather.metar import parse_metar
 from xpweather.model import Station, WeatherData
 from xpweather.sources import simbrief
+from xpweather.sources.openmeteo import GridProfile
 
 
 def ofp_data():
@@ -174,6 +175,70 @@ class EngineTest(unittest.TestCase):
             outs.append((list(out.wind_alt_m), list(out.wind_kt), list(out.wind_dir), out.temp_sl_c))
         self.assertEqual(outs[0], outs[1])
         self.assertEqual(outs[1], outs[2])
+
+    @staticmethod
+    def aloft_around(lat, lon, direction, speed, oat_at_10km=-50.0):
+        """Profil Open-Meteo uniforme (meme vent a tous les niveaux) autour d'une position."""
+        cols = []
+        for dlat, dlon in ((0, 0), (1.3, 0), (0, 2), (-1.3, 0), (0, -2)):
+            u, v = wind_to_uv(direction, speed)
+            levels = [(alt, u, v, oat_at_10km + (10000.0 - alt) * 0.0065)
+                      for alt in (1500.0, 3000.0, 5500.0, 9000.0, 10500.0, 12000.0)]
+            cols.append((lat + dlat, lon + dlon, levels))
+        return GridProfile(cols)
+
+    def test_open_meteo_prioritaire_sur_l_ofp(self):
+        data = ofp_data()
+        self.eng.set_data(data)
+        fx = data.profile.fixes[5]
+        h = 37000 * FT_TO_M
+        self.eng.aloft = self.aloft_around(fx.lat, fx.lon, 90.0, 40.0)
+        out = self.eng.update(AircraftState(fx.lat, fx.lon, h, h - 100.0), 0.5, 0.0)
+        for i in (1, 2):
+            self.assertAlmostEqual(out.wind_dir[i], 90.0, delta=0.5)
+            self.assertAlmostEqual(out.wind_kt[i], 40.0, delta=0.5)
+        # temperature exterieure a la croisiere = celle d'Open-Meteo
+        ambient = out.temp_sl_c - ISA_LAPSE_C_PER_M * min(h, 11000.0)
+        self.assertAlmostEqual(ambient, -50.0 + (10000.0 - h) * 0.0065, delta=0.3)
+
+    def test_open_meteo_trop_loin_retour_a_l_ofp(self):
+        data = ofp_data()
+        self.eng.set_data(data)
+        fx = data.profile.fixes[5]
+        h = 37000 * FT_TO_M
+        self.eng.aloft = self.aloft_around(fx.lat + 8.0, fx.lon, 90.0, 40.0)  # ~900 km
+        out = self.eng.update(AircraftState(fx.lat, fx.lon, h, h - 100.0), 0.5, 0.0)
+        smp = data.profile.sample(fx.lat, fx.lon, h)
+        d0, s0 = uv_to_wind(smp.u, smp.v)
+        self.assertAlmostEqual(out.wind_dir[2], d0, delta=2.0)
+        self.assertAlmostEqual(out.wind_kt[2], s0, delta=2.0)
+
+    def test_palier_de_croisiere_detecte(self):
+        self.eng.set_data(data_with(("EDLP 121030Z 27010KT 9999 SCT030 05/01 Q1012", 51.61, 8.62, 699),
+                                    source="ivao"))
+        self.eng.aloft = self.aloft_around(51.61, 8.62, 280.0, 100.0)
+        t = 0.0
+
+        def fly(alt_ft, seconds):
+            nonlocal t
+            h = alt_ft * FT_TO_M
+            out = None
+            for _ in range(int(seconds / 0.5)):
+                t += 0.5
+                out = self.eng.update(AircraftState(51.61, 8.62, h, h - 213.0), 0.5, t)
+            return out
+
+        out = fly(15000, 120)  # palier intermediaire : ne baisse pas la couche haute
+        self.assertAlmostEqual(out.wind_alt_m[2], 9500.0, delta=1.0)
+        out = fly(37000, 30)  # pas encore stabilise
+        self.assertAlmostEqual(out.wind_alt_m[2], 9500.0, delta=1.0)
+        out = fly(37000, 60)  # stabilise depuis plus d'une minute : couche haute a FL370
+        self.assertAlmostEqual(out.wind_alt_m[2], 37000 * FT_TO_M, delta=1.0)
+        self.assertAlmostEqual(self.eng.cruise_detected_m, 37000 * FT_TO_M, delta=1.0)
+        out = fly(33000, 120)  # descente : la couche reste au plus haut palier
+        self.assertAlmostEqual(out.wind_alt_m[2], 37000 * FT_TO_M, delta=1.0)
+        self.eng.update(AircraftState(51.61, 8.62, 215.0, 2.0, on_ground=True), 0.5, t + 0.5)
+        self.assertIsNone(self.eng.cruise_detected_m)  # nouveau vol
 
     def test_pluie_sous_les_nuages(self):
         self.eng.set_data(data_with(("LFPG 121030Z 22015KT 3000 RA BKN008 OVC015 09/08 Q1008", 49.0, 2.55, 392)))

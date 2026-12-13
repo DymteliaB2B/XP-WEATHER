@@ -9,7 +9,7 @@ from . import geo
 from .airports import AirportDB
 from .config import INI_NAME, Config
 from .engine import WeatherEngine, interp_layers
-from .sources import ivao, simbrief
+from .sources import ivao, openmeteo, simbrief
 from .worker import Worker
 from .xpbridge import XPBridge
 
@@ -24,6 +24,12 @@ M_ACTIVE, M_SIMBRIEF, M_IVAO, M_RELOAD, M_CONFIG, M_STATUS, M_DETAIL, M_CLOUDS =
 
 # Sous-menu "Diagnostic nuages" : chaque element reecrit a l'identique une
 # categorie de valeurs meteo, pour trouver celles qui font clignoter les nuages.
+# Open-Meteo : nouvelle demande quand l'avion s'est eloigne de cette distance
+# du point de la derniere demande ; profil recalcule a l'heure actuelle toutes
+# les OM_SNAPSHOT_S secondes (previsions horaires).
+OM_REFRESH_KM = 100.0
+OM_SNAPSHOT_S = 300.0
+
 # Noms des groupes d'ecriture dans la ligne "Etat" du journal
 GROUP_NAMES = {"qnh": "qnh", "temp": "temp", "vis": "visi", "rain": "pluie",
                "thunder": "orages", "turbpct": "turb", "layers": "vent"}
@@ -91,8 +97,15 @@ class XPWeatherPlugin(object):
         self._nav_iter = None
         self._ivao_next = 0.0
         self._simbrief_data = None
-        self._ivao_status = None  # "IVAO n METAR (maj hh:mm)"
+        self._base_status = None  # "IVAO n METAR (maj hh:mm)" ou "SimBrief LFPG-LFMN..."
+        self._route_note = ""  # avion loin de la route de l'OFP (mode SimBrief)
         self._winds_note = ""  # vents SimBrief en mode IVAO : etat a afficher
+        self._om_note = ""  # Open-Meteo : etat a afficher
+        self._om_data = None  # derniere reponse Open-Meteo (openmeteo.AloftData)
+        self._om_next = 0.0  # prochaine mise a jour prevue
+        self._om_retry_at = 0.0  # pas de nouvelle demande avant
+        self._om_snap_at = 0.0  # prochain recalcul du profil a l'heure actuelle
+        self.wallclock = time.time  # heure reelle (previsions Open-Meteo)
         self._force_clouds = False
         self.original_use_real = None
         self._owning = False
@@ -321,6 +334,8 @@ class XPWeatherPlugin(object):
             return
         self._force_clouds = self._force_clouds or force_clouds
         cfg = self.cfg
+        self._base_status, self._route_note = None, ""
+        self._om_next = self._om_retry_at = 0.0  # Open-Meteo : mise a jour au prochain passage
         if cfg.source == "simbrief":
             self._request_simbrief()
         else:
@@ -363,6 +378,8 @@ class XPWeatherPlugin(object):
                 self._on_simbrief(ok, res)
             elif name == "ivao":
                 self._on_ivao(ok, res, now)
+            elif name == "openmeteo":
+                self._on_openmeteo(ok, res, now)
 
     def _on_simbrief(self, ok, res):
         in_charge = self.cfg.source == "simbrief"
@@ -372,7 +389,7 @@ class XPWeatherPlugin(object):
             else:
                 self.log("Vents SimBrief indisponibles en mode IVAO : %s" % res)
                 self._winds_note = " | vents SimBrief indisponibles (voir journal)"
-                self._show_ivao_status()
+                self._refresh_status()
             return
         self._simbrief_data = res
         nfix = len(res.profile) if res.profile is not None else 0
@@ -386,8 +403,9 @@ class XPWeatherPlugin(object):
                 return
             self.engine.set_data(res, force_clouds=self._force_clouds)
             self._force_clouds = False
-            self.set_status("SimBrief %s" % res.label)
+            self._base_status = "SimBrief %s" % res.label
             self._check_route(res)
+            self._refresh_status()
         else:
             self._use_ofp_winds(res)
 
@@ -409,11 +427,14 @@ class XPWeatherPlugin(object):
             else:
                 self.log("Mode IVAO : vents et temperatures en altitude de l'OFP SimBrief %s" % route)
                 self._winds_note = " + vents OFP %s" % route
-        self._show_ivao_status()
+        self._refresh_status()
 
-    def _show_ivao_status(self):
-        if self._ivao_status and self.cfg.source == "ivao":
-            self.set_status(self._ivao_status + self._winds_note)
+    def _refresh_status(self):
+        """Statut : source principale + etat des vents en altitude (OFP, Open-Meteo)."""
+        if not self._base_status:
+            return
+        winds = self._winds_note if self.cfg.source == "ivao" else ""
+        self.set_status(self._base_status + self._route_note + winds + self._om_note)
 
     def _check_route(self, data):
         st = self.bridge.read_state()
@@ -426,7 +447,58 @@ class XPWeatherPlugin(object):
                 dmin = min(dmin, loc[2])
         if dmin > 300.0:
             self.log("Attention : l'avion est a %.0f km de la route de l'OFP SimBrief" % dmin)
-            self.set_status("%s | avion à %.0f km de la route !" % (self.status, dmin))
+            self._route_note = " | avion à %.0f km de la route !" % dmin
+        else:
+            self._route_note = ""
+
+    # ------------------------------------------------------------------
+    # Open-Meteo : vents et temperatures en altitude autour de l'avion
+    # ------------------------------------------------------------------
+    def _update_aloft(self, st, now):
+        cfg = self.cfg
+        if not cfg.openmeteo_enabled:
+            if self._om_data is not None or self.engine.aloft is not None or self._om_note:
+                self._om_data, self.engine.aloft, self._om_note = None, None, ""
+                self._refresh_status()
+            return
+        data = self._om_data
+        moved = data is not None and geo.distance_km(data.center[0], data.center[1],
+                                                     st.lat, st.lon) > OM_REFRESH_KM
+        if ((data is None or now >= self._om_next or moved) and now >= self._om_retry_at
+                and self.worker is not None and not self.worker.busy("openmeteo")):
+            if self.worker.submit("openmeteo", openmeteo.load, st.lat, st.lon,
+                                  cfg.openmeteo_model, cfg.openmeteo_url):
+                self._om_retry_at = now + 60.0  # au plus une demande par minute
+        if data is not None and now >= self._om_snap_at:
+            # Previsions horaires : profil recalcule pour l'heure actuelle
+            self.engine.aloft = data.profile_at(self.wallclock())
+            self._om_snap_at = now + OM_SNAPSHOT_S
+
+    def _on_openmeteo(self, ok, res, now):
+        if not ok:
+            status = getattr(res, "status", None)
+            self._om_retry_at = now + (3600.0 if status == 429 else 300.0)
+            self.log("%s%s" % (res, "" if str(res).startswith("Open-Meteo") else " (Open-Meteo)"))
+            if self._om_data is None:
+                self._om_note = " | Open-Meteo : quota atteint" if status == 429 else " | Open-Meteo indisponible"
+                self._refresh_status()
+            return
+        self._om_data = res
+        self._om_next = now + self.cfg.openmeteo_interval_s
+        self.engine.aloft = res.profile_at(self.wallclock())
+        self._om_snap_at = now + OM_SNAPSHOT_S
+        lat, lon = res.center
+        parts = []
+        for fl in (100, 200, 300, 380):
+            smp = self.engine.aloft.sample(lat, lon, fl * 100 * geo.FT_TO_M)
+            if smp is not None:
+                d, spd = geo.uv_to_wind(smp.u, smp.v)
+                parts.append("FL%03d %03.0f/%.0f %+.0fC" % (fl, d % 360.0, spd, smp.oat))
+        self.log("Open-Meteo (%s) : %d points autour de %.2f %.2f | %s" % (
+            res.model, len(res), lat, lon, " | ".join(parts)))
+        if not self._om_note.startswith(" + "):
+            self._om_note = " + Open-Meteo"
+            self._refresh_status()
 
     def _on_ivao(self, ok, res, now):
         if not ok:
@@ -437,8 +509,8 @@ class XPWeatherPlugin(object):
             return
         self.engine.set_data(res, force_clouds=self._force_clouds)
         self._force_clouds = False
-        self._ivao_status = "IVAO %d METAR (maj %s)" % (len(res.stations), time.strftime("%H:%M"))
-        self._show_ivao_status()
+        self._base_status = "IVAO %d METAR (maj %s)" % (len(res.stations), time.strftime("%H:%M"))
+        self._refresh_status()
         self.log("METAR IVAO : %d stations positionnees" % len(res.stations))
 
     # ------------------------------------------------------------------
@@ -536,6 +608,8 @@ class XPWeatherPlugin(object):
                 self._request_ivao()
 
         st = self.bridge.read_state()
+        if st is not None:
+            self._update_aloft(st, now)
         if st is not None and not st.paused and self.engine.ready:
             # Prise de controle en vol : on lit d'abord la meteo que X-Plane
             # applique, pour partir de la et eviter tout saut.

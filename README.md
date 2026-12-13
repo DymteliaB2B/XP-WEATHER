@@ -9,8 +9,9 @@ changement de station, le vent tourne, le QNH saute et les nuages se redessinent
   pluie, turbulence) vers sa nouvelle valeur, sans jamais de saut ;
 - **interpole dans l'espace** entre les stations : en approchant de la destination, la
   météo rejoint doucement celle de son METAR ;
-- en mode SimBrief, applique les **vents et températures en altitude de l'OFP**, le long de ta
-  route (les mêmes que pour le calcul carburant) ;
+- applique les **vents et températures en altitude** d'**Open-Meteo** (prévisions des modèles
+  météo GFS, ECMWF, ICON), mis à jour en vol autour de l'avion, ou à défaut ceux de ton OFP
+  SimBrief ;
 - **limite au strict minimum les redessins de nuages** : changement d'un seul coup, au plus
   toutes les 10 minutes, et jamais en finale.
 
@@ -66,6 +67,9 @@ Tous les réglages sont commentés dans le fichier. Les plus utiles :
 | `[meteo] visibilite_max_m` | `40000` | visibilité appliquée pour 9999 / CAVOK |
 | `turbulence_facteur` | `1.0` | `0` = pas de turbulence, `2` = forte |
 | `[ivao] intervalle_minutes` | `10` | fréquence de mise à jour des METAR IVAO |
+| `[openmeteo] actif` | `1` | vents et températures en altitude d'Open-Meteo |
+| `modele` | `best_match` | modèle météo : `best_match` (le meilleur pour la région), `ecmwf_ifs025`, `gfs_seamless`, `icon_seamless`... |
+| `intervalle_minutes` | `30` | mise à jour d'Open-Meteo (et dès que l'avion s'est éloigné de 100 km) |
 
 ## Utilisation
 
@@ -100,11 +104,29 @@ Aucune clé n'est nécessaire : la liste complète des METAR est publique (seul 
 isolé, que le plugin n'utilise pas, demande une clé). Si tu en as une, tu peux la mettre dans
 `[ivao] cle_api` ; si IVAO la refuse, le plugin réessaie sans.
 
-### IVAO + SimBrief (recommandé)
+### Vents et températures en altitude : Open-Meteo
 
-Les METAR ne décrivent que la météo au sol : sans OFP, les vents en altitude sont estimés à partir
-du vent au sol. Pour avoir les vrais vents et températures en altitude tout en gardant les METAR
-IVAO, renseigne ton identifiant SimBrief en restant en mode IVAO :
+Les METAR ne décrivent que la météo au sol. Pour l'altitude, le plugin interroge
+[Open-Meteo](https://open-meteo.com/) (activé par défaut, gratuit pour un usage personnel, **sans
+clé**) : vent et température prévus par les modèles météo (GFS, ECMWF, ICON...) sur 8 niveaux, du
+FL050 au FL450, en 5 points autour de l'avion. Les données sont mises à jour en vol toutes les
+30 minutes et dès que l'avion s'est éloigné de 100 km : elles suivent ton vol, même hors de la route
+prévue ou en déroutement, et le passage d'une mise à jour à l'autre est progressif. Un fort
+cisaillement du vent entre deux niveaux donne un peu de turbulence (turbulence en air clair).
+
+Le statut du menu affiche `+ Open-Meteo` quand c'est actif. Le quota gratuit d'Open-Meteo est
+compté par adresse IP et largement suffisant pour un usage personnel (le plugin fait une dizaine de
+demandes par heure de vol). S'il est atteint (`Open-Meteo : quota atteint`), le plugin réessaie une
+heure plus tard et utilise en attendant les vents de l'OFP SimBrief, ou des vents estimés à partir
+du vent au sol.
+
+Priorité pour l'altitude : Open-Meteo, puis l'OFP SimBrief, puis l'estimation depuis le vent au
+sol. Désactivable avec `[openmeteo] actif = 0`.
+
+### IVAO + SimBrief
+
+Tu peux aussi garder les vents de ton OFP SimBrief en secours d'Open-Meteo (ou à sa place avec
+`[openmeteo] actif = 0`). Renseigne ton identifiant SimBrief en restant en mode IVAO :
 
 ```ini
 [general]
@@ -148,15 +170,16 @@ météo maintenant*. Désactivable avec `vents_altitude_en_mode_ivao = 0`.
   rétablie quand tu le désactives). X-Plane ne fait plus que dessiner et simuler la météo que le
   plugin lui donne : nuages, vent, pression, température...
 - **Vent** : X-Plane 11 n'a que 3 couches de vent. Comme dans sa fenêtre météo, elles sont à
-  des altitudes fixes : surface (vent du METAR), environ FL100, et le niveau de croisière de l'OFP
-  (FL310 sans OFP), avec les vents du profil SimBrief. Entre deux couches, c'est X-Plane qui
+  des altitudes fixes : surface (vent du METAR), environ FL100, et le niveau de croisière (celui de
+  l'OFP, FL310 par défaut, relevé quand l'avion se stabilise plus haut pendant une minute), avec les
+  vents d'Open-Meteo ou de l'OFP. Entre deux couches, c'est X-Plane qui
   calcule le vent selon ton altitude : en montée et en descente, le plugin n'a rien à écrire. Il ne
   réécrit les couches que si le vent ressenti par l'avion change ; une couche loin de l'avion
   (le vent de surface vu de la croisière) n'est mise à jour que pour un écart nettement plus grand.
 - **Température** : près du sol, celle des METAR. En croisière, X-Plane 11 ne connaissant que la
   température au niveau de la mer, le plugin la règle pour que la température extérieure au niveau
-  de croisière de l'OFP soit celle de l'OFP (écart ISA réaliste) ; X-Plane en déduit lui-même les
-  températures intermédiaires.
+  de croisière soit celle d'Open-Meteo ou de l'OFP (écart ISA réaliste) ; X-Plane en déduit
+  lui-même les températures intermédiaires.
 - **Nuages** : X-Plane 11 reconstruit ses nuages chaque fois qu'un plugin lui écrit certaines valeurs
   météo, même identiques ; les réécrire en permanence les fait clignoter. Le plugin n'écrit donc que
   ce qui change vraiment, et si X-Plane ajuste lui-même une valeur, il ne la réécrit pas en boucle.

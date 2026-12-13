@@ -21,6 +21,8 @@ STEP_QNH_HPA = WRITE_EPS["qnh"] * 33.8639
 STEP_WIND_KT = WRITE_EPS["wind_uv"] * math.sqrt(2.0)
 from xpweather.geo import FT_TO_M, distance_km, wind_to_uv
 from xpweather.sources import ivao as ivao_mod
+from xpweather.sources import openmeteo as openmeteo_mod
+from xpweather.sources.net import FetchError
 from xpweather.sources import simbrief
 
 LFPG = (49.009722, 2.547778, 392 * FT_TO_M)
@@ -33,10 +35,17 @@ def ofp_data():
         return simbrief.parse_ofp(json.load(f))
 
 
-class Harness(object):
-    """Plugin + faux X-Plane + horloge simulee."""
+def offline_aloft(*args, **kwargs):
+    raise FetchError("Open-Meteo : hors ligne (tests)")
 
-    def __init__(self, ini_text, fake=None):
+
+class Harness(object):
+    """Plugin + faux X-Plane + horloge simulee. Aucun acces reseau : `aloft`
+    remplace le telechargement Open-Meteo."""
+
+    def __init__(self, ini_text, fake=None, aloft=offline_aloft):
+        self._orig_aloft = openmeteo_mod.load
+        openmeteo_mod.load = aloft
         self.dir = tempfile.mkdtemp(prefix="xpw_")
         with io.open(os.path.join(self.dir, "XPWeather.ini"), "w", encoding="utf-8") as f:
             f.write(ini_text)
@@ -78,6 +87,7 @@ class Harness(object):
 
     def close(self):
         self.app.stop()
+        openmeteo_mod.load = self._orig_aloft
         shutil.rmtree(self.dir, ignore_errors=True)
 
 
@@ -277,7 +287,7 @@ class SimbriefFlightTest(unittest.TestCase):
             with io.open(os.path.join(h.dir, "XPWeather.log"), encoding="utf-8") as f:
                 log = f.read()
             self.assertGreaterEqual(log.count("Etat : "), 20)  # une ligne par minute
-            self.assertNotIn("indisponible", log)
+            self.assertNotIn("Etat : indisponible", log)
             self.assertIn("| METAR LF", log)  # METAR de la station des nuages
             # Vent a l'avion = interpolation par X-Plane des vents OFP aux couches fixes
             prof = ofp_data().profile
@@ -609,6 +619,122 @@ class IvaoAvecVentsSimbriefTest(unittest.TestCase):
             self.assertIn("vents SimBrief indisponibles", h.app.status)
             self.assertFalse(h.app.status_error)  # les METAR IVAO fonctionnent
             self.assertIsNone(h.app.engine.extra_profile)
+        finally:
+            h.close()
+
+
+OM_T0 = 1765620000  # premiere heure de tests/fixtures/openmeteo_edlp.json
+
+
+class FixtureAloft(object):
+    """Remplace le telechargement Open-Meteo : la reponse enregistree (autour
+    de EDLP) est deplacee a la position demandee."""
+
+    def __init__(self, error=None):
+        with open(os.path.join(FIXTURES, "openmeteo_edlp.json"), "rb") as f:
+            self.raw = f.read()
+        self.calls = []
+        self.error = error
+        self.last = None
+
+    def __call__(self, lat, lon, model="best_match", base=None, timeout=25.0):
+        self.calls.append((lat, lon, model))
+        if self.error is not None:
+            raise self.error
+        data = openmeteo_mod.parse(self.raw, center=(lat, lon), model=model)
+        for c in data.columns:
+            c.lat += lat - 51.6
+            c.lon += lon - 8.6
+        self.last = data
+        return data
+
+
+class OpenMeteoPluginTest(unittest.TestCase):
+    """METAR IVAO au sol + vents et temperatures en altitude d'Open-Meteo."""
+
+    def setUp(self):
+        self._orig = ivao_mod.fetch_feed
+        ivao_mod.fetch_feed = lambda url, api_key="", timeout=30.0: IVAO_FEED.encode("utf-8")
+
+    def tearDown(self):
+        ivao_mod.fetch_feed = self._orig
+
+    def start(self, aloft):
+        fake = FakeXP(airports=AIRPORTS)
+        fake.set_aircraft(LFPG[0], LFPG[1], LFPG[2] + 2, 2.0, True)
+        h = Harness(u"[general]\nsource = ivao\n", fake, aloft=aloft)
+        h.app.wallclock = lambda: OM_T0
+        h.wait_ready()
+        self.wait(h, lambda: "Open-Meteo" in h.app.status)
+        return h, fake
+
+    @staticmethod
+    def wait(h, cond, timeout=5.0):
+        end = time.time() + timeout
+        while not cond() and time.time() < end:
+            time.sleep(0.01)
+            h.tick(0.01)
+        return cond()
+
+    def test_vents_en_altitude(self):
+        aloft = FixtureAloft()
+        h, fake = self.start(aloft)
+        try:
+            self.assertIn("IVAO", h.app.status)
+            self.assertIn("+ Open-Meteo", h.app.status)
+            self.assertEqual(len(aloft.calls), 1)
+            # Croisiere FL350 a 60 km : pas de nouvelle demande, vent Open-Meteo a ce niveau
+            lat, lon, alt = 49.55, 2.55, 35000 * FT_TO_M
+            fake.set_aircraft(lat, lon, alt, alt - 100.0, False)
+            for _ in range(int(600 / DT)):
+                h.tick()
+            self.assertEqual(len(aloft.calls), 1)
+            self.assertAlmostEqual(fake.layer("wind_altitude_msl_m")[2], alt, delta=1.0)  # palier detecte
+            exp = aloft.last.profile_at(OM_T0).sample(lat, lon, alt)
+            got = SimbriefFlightTest.wind_at(fake, alt)
+            self.assertLess(math.hypot(got[0] - exp.u, got[1] - exp.v), 1.0)
+            # Temperature exterieure a FL350 = celle d'Open-Meteo
+            t_sl = fake.value("sim/weather/temperature_sealevel_c")
+            self.assertAlmostEqual(t_sl - 0.0065 * min(alt, 11000.0), exp.oat, delta=0.5)
+            # 150 km plus loin : nouvelle demande autour de la nouvelle position
+            fake.set_aircraft(lat + 1.4, lon, alt, alt - 100.0, False)
+            self.assertTrue(self.wait(h, lambda: len(aloft.calls) == 2))
+            self.assertAlmostEqual(aloft.calls[1][0], lat + 1.4, places=3)
+            with io.open(os.path.join(h.dir, "XPWeather.log"), encoding="utf-8") as f:
+                log = f.read()
+            self.assertIn("Open-Meteo (best_match) : 5 points", log)
+            self.assertIn("FL300 ", log)
+        finally:
+            h.close()
+
+    def test_quota_atteint(self):
+        aloft = FixtureAloft(error=FetchError("Open-Meteo : limite de requêtes atteinte", status=429))
+        h, fake = self.start(aloft)
+        try:
+            self.assertIn("Open-Meteo : quota atteint", h.app.status)
+            self.assertFalse(h.app.status_error)  # les METAR IVAO fonctionnent
+            self.assertIsNone(h.app.engine.aloft)
+            # Pas de nouvelle tentative avant une heure
+            for _ in range(int(1800 / DT)):
+                h.tick()
+            self.assertEqual(len(aloft.calls), 1)
+            for _ in range(int(1900 / DT)):
+                h.tick()
+            self.assertTrue(self.wait(h, lambda: len(aloft.calls) == 2))
+        finally:
+            h.close()
+
+    def test_desactive(self):
+        aloft = FixtureAloft()
+        fake = FakeXP(airports=AIRPORTS)
+        fake.set_aircraft(LFPG[0], LFPG[1], LFPG[2] + 2, 2.0, True)
+        h = Harness(u"[general]\nsource = ivao\n[openmeteo]\nactif = 0\n", fake, aloft=aloft)
+        try:
+            h.wait_ready()
+            for _ in range(20):
+                h.tick()
+            self.assertEqual(aloft.calls, [])
+            self.assertNotIn("Open-Meteo", h.app.status)
         finally:
             h.close()
 

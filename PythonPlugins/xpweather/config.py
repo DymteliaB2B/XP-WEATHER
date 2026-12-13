@@ -8,6 +8,7 @@ import configparser
 
 INI_NAME = "XPWeather.ini"
 IVAO_API_URL = "https://api.ivao.aero/v2/airports/all/metar"
+OPENMETEO_API_URL = "https://api.open-meteo.com/v1/forecast"
 
 DEFAULT_INI = u"""; =====================================================================
 ;  XP-Weather : météo SimBrief / IVAO avec transitions douces (X-Plane 11)
@@ -39,6 +40,18 @@ cle_api =
 intervalle_minutes = 10
 ; Rayon de recherche des stations autour de l'avion (km)
 rayon_km = 250
+
+[openmeteo]
+; 1 = vents et températures en altitude d'Open-Meteo (prévisions des modèles
+; météo GFS, ECMWF, ICON...), mis à jour en vol autour de l'avion. Prioritaire
+; sur l'OFP SimBrief. Gratuit pour un usage personnel, sans clé.
+actif = 1
+; best_match = meilleur modèle pour la région. Autres : gfs_seamless,
+; ecmwf_ifs025, icon_seamless, meteofrance_seamless...
+modele = best_match
+; Mise à jour (minutes), et aussi dès que l'avion s'est éloigné de 100 km
+intervalle_minutes = 30
+url = https://api.open-meteo.com/v1/forecast
 
 [transitions]
 ; Douceur globale : 1 = normal, 2 = deux fois plus progressif, 0.5 = plus vif
@@ -230,6 +243,22 @@ class Config(object):
     @property
     def ivao_interval_s(self):
         return 60.0 * self.get_float("ivao", "intervalle_minutes", 10.0, lo=2.0, hi=120.0)
+
+    @property
+    def openmeteo_enabled(self):
+        return self.get_bool("openmeteo", "actif", True)
+
+    @property
+    def openmeteo_model(self):
+        return self.get_str("openmeteo", "modele", "best_match") or "best_match"
+
+    @property
+    def openmeteo_interval_s(self):
+        return 60.0 * self.get_float("openmeteo", "intervalle_minutes", 30.0, lo=10.0, hi=360.0)
+
+    @property
+    def openmeteo_url(self):
+        return self.get_str("openmeteo", "url", "") or OPENMETEO_API_URL
 
     @property
     def ivao_radius_km(self):
