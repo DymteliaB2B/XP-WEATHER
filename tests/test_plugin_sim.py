@@ -316,6 +316,45 @@ class SimbriefFlightTest(unittest.TestCase):
         finally:
             h.close()
 
+    def test_x_plane_applique_au_passage_suivant(self):
+        """Comme X-Plane : une valeur ecrite n'est relue qu'a l'image suivante. Pas de fausse alerte."""
+        class DelayedXP(FakeXP):
+            def __init__(self):
+                FakeXP.__init__(self)
+                self.pending = {}
+
+            def _set(self, ref, value):
+                self.write_log.append((ref, value))
+                self.pending[ref] = value
+
+            def frame(self):
+                for ref, value in self.pending.items():
+                    self.refs[ref]["value"] = value
+                self.pending = {}
+
+            def registerFlightLoopCallback(self, cb, interval, ref):
+                def wrapped(*args):
+                    res = cb(*args)
+                    self.frame()
+                    return res
+                self.loops.append(wrapped)
+
+        fake = DelayedXP()
+        fake.set_aircraft(LFPG[0], LFPG[1], LFPG[2] + 2, 2.0, True)
+        h = Harness(SIMBRIEF_INI, fake)
+        try:
+            h.wait_ready()
+            for _ in range(int(120 / DT)):
+                h.tick()
+            n = len(fake.write_log)
+            for _ in range(int(120 / DT)):
+                h.tick()
+            self.assertEqual(fake.write_log[n:], [])
+            with io.open(os.path.join(h.dir, "XPWeather.log"), encoding="utf-8") as f:
+                self.assertNotIn("Meteo modifiee hors du plugin", f.read())
+        finally:
+            h.close()
+
     def test_x_plane_ajuste_une_valeur(self):
         """X-Plane modifie toujours la temperature ecrite : pas de combat sans fin."""
         class AdjustingXP(FakeXP):

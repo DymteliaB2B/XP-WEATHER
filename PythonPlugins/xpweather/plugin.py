@@ -592,7 +592,7 @@ class XPWeatherPlugin(object):
         if now < self._verify_wx_at:
             return
         self._verify_wx_at = now + 20.0
-        changes = self.bridge.external_changes()
+        changes = self.bridge.external_changes(now)
         seen = set()
         for group, detail, cur in changes:
             seen.add(group)

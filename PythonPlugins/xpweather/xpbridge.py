@@ -21,9 +21,9 @@ WRITE_EPS = {
     "qnh": 0.005,       # inHg (~0.17 hPa, ~5 ft a l'altimetre)
     "temp": 0.1,        # degC (temperature et point de rosee)
     "vis": 0.05,        # ecart relatif (5 %)
-    "rain": 0.01,
-    "thunder": 0.01,
-    "turbpct": 0.005,
+    "rain": 0.05,
+    "thunder": 0.05,
+    "turbpct": 0.02,
     "wind_alt": 150.0,  # m : les couches qui encadrent l'avion sont a +-450 m
     "wind_uv": 0.35,    # kt par composante (~0.5 kt de vent)
     "shear_dir": 2.0,   # deg
@@ -31,6 +31,9 @@ WRITE_EPS = {
     "turb": 0.1,        # 0..10
 }
 WRITE_SETTLE_S = 15.0
+# X-Plane ne renvoie pas toujours tout de suite la valeur qu'on vient d'ecrire :
+# on attend un peu avant de comparer.
+VERIFY_DELAY_S = 5.0
 
 
 class DataRef(object):
@@ -310,7 +313,8 @@ class XPBridge(object):
         for group, vals, setter in groups:
             if self._due(group, vals, now):
                 setter()
-                self._remember(group, vals, now)
+                keys = dict(self.SCALAR_GROUPS)[group]
+                self._remember(group, vals, now, " ".join("%s=%.4f" % (k, v) for k, (_, v) in zip(keys, vals)))
         # Couches de vent : ecrites ensemble (altitudes et valeurs vont de pair)
         vals = self._layer_values(out.wind_alt_m, out.wind_dir, out.wind_kt,
                                   out.shear_dir, out.shear_kt, out.turbulence)
@@ -321,13 +325,15 @@ class XPBridge(object):
             l["shear_dir"].set(out.shear_dir)
             l["shear_spd"].set(out.shear_kt)
             l["turb"].set(out.turbulence)
-            self._remember("layers", vals, now)
+            arrs = (out.wind_alt_m, out.wind_dir, out.wind_kt, out.shear_dir, out.shear_kt, out.turbulence)
+            self._remember("layers", vals, now, " ".join(
+                "%s=%s" % (k, ["%.1f" % x for x in a]) for k, a in zip(self.LAYER_KEYS, arrs)))
         if out.runway_friction is not None and out.runway_friction != self._last_friction:
             w["friction"].set(out.runway_friction)
             self._last_friction = out.runway_friction
 
-    def _remember(self, group, vals, now):
-        self._written[group] = (vals, now, self._read_raw(group))
+    def _remember(self, group, vals, now, text):
+        self._written[group] = (vals, now, text)
         self._observed[group] = vals
         self.writes += 1
 
@@ -359,7 +365,7 @@ class XPBridge(object):
         text = " ".join("%s=%.4f" % (k, v) for k, v in zip(keys, cur))
         return text, [(group, v) for v in cur]
 
-    def external_changes(self):
+    def external_changes(self, now=1e12):
         """Groupes dont la valeur dans X-Plane a change depuis notre derniere ecriture.
 
         Retourne [(groupe, texte "ecrit ... -> lu ...", valeurs lues)].
@@ -369,13 +375,15 @@ class XPBridge(object):
             expected = self._observed.get(group)
             if expected is None:
                 continue
+            written = self._written.get(group)
+            if written is not None and now - written[1] < VERIFY_DELAY_S:
+                continue  # ecrit a l'instant : X-Plane ne l'a peut-etre pas encore pris en compte
             raw = self._read_raw(group)
             if raw is None:
                 continue
             text, cur = raw
             if len(cur) == len(expected) and self._worst(expected, cur) > 2.0:
-                written = self._written.get(group)
-                before = written[2][0] if written and written[2] else "?"
+                before = written[2] if written and written[2] else "?"
                 changed.append((group, "ecrit %s -> lu %s" % (before, text), cur))
         return changed
 
