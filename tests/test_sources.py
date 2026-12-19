@@ -272,3 +272,27 @@ class OpenMeteoTest(unittest.TestCase):
         smp = prof.sample(51.6, 8.6, 9170.0)
         self.assertAlmostEqual(smp.oat, 15.0 - 6.5 * 9.17, delta=0.5)  # temperature standard
         self.assertAlmostEqual(prof.columns[0][2][0][0], openmeteo.pressure_altitude_m(850), delta=1.0)
+
+
+class OpenMeteoReponseReelleTest(unittest.TestCase):
+    """Vraie reponse de l'API (5 points autour de EDLP, 19/12/2026 14h-20h UTC)."""
+
+    def test_decodage(self):
+        path = os.path.join(FIXTURES, "openmeteo_edlp_reel.json")
+        with open(path, "rb") as f:
+            raw = f.read()
+        items = json.loads(raw.decode("utf-8"))
+        data = openmeteo.parse(raw, center=(51.614, 8.616))
+        self.assertEqual(len(data), 5)
+        col = data.columns[0]
+        self.assertEqual(len(col.times), 7)
+        self.assertEqual(len(col.levels[1]), len(openmeteo.LEVELS_HPA))
+        hourly = items[0]["hourly"]
+        t = hourly["time"][1]
+        z = hourly["geopotential_height_250hPa"][1]
+        prof = openmeteo.GridProfile([(col.lat, col.lon, col.at_time(t))])
+        smp = prof.sample(col.lat, col.lon, z)
+        d, s = uv_to_wind(smp.u, smp.v)
+        self.assertAlmostEqual(s, hourly["wind_speed_250hPa"][1], delta=0.05)
+        self.assertAlmostEqual((d - hourly["wind_direction_250hPa"][1] + 180) % 360 - 180, 0.0, delta=0.1)
+        self.assertAlmostEqual(smp.oat, hourly["temperature_250hPa"][1], delta=0.05)
